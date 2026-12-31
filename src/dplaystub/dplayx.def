@@ -1,0 +1,9 @@
+LIBRARY dplayx
+EXPORTS
+    DirectPlayCreate            @1
+    DirectPlayEnumerateA        @2
+    DirectPlayEnumerateW        @3
+    DirectPlayLobbyCreateA      @4
+    DirectPlayLobbyCreateW      @5
+    DirectPlayEnumerate         @9
+    HwrtDirectPlayInstalled     @100

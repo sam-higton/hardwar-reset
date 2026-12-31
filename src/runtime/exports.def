@@ -1,0 +1,12 @@
+LIBRARY dinput8
+EXPORTS
+    ; the real dinput8.dll interface
+    DirectInput8Create
+    DllCanUnloadNow         PRIVATE
+    DllGetClassObject       PRIVATE
+    DllRegisterServer       PRIVATE
+    DllUnregisterServer     PRIVATE
+    GetdfDIJoystick
+    ; found by the game's GetProcAddress after its LoadLibrary("DDRAW.DLL") is redirected to this module
+    DirectDrawCreate
+    DirectDrawEnumerateA

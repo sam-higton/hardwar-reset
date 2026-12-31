@@ -1,0 +1,68 @@
+# Builds Hardwar Reset on every push to main and publishes the result as a GitHub release.
+#
+# The release is tagged v<version>-build.<run number>, where the version is the one in
+# CMakeLists.txt, and carries one zip: the three programs, the README and the licence.
+# The settings file is deliberately not in the zip, so unzipping over an earlier version
+# keeps the player's settings.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to create the release and its tag
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # build.ps1 finds Visual Studio's x86 tools, CMake and Ninja itself; output goes to .\dist
+      - name: Build
+        shell: powershell
+        run: .\build.ps1
+
+      - name: Package and release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $m = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\([^)]*VERSION\s+([0-9]+(\.[0-9]+)*)')
+          if (-not $m.Success) { throw 'no version found in CMakeLists.txt' }
+          $version = $m.Groups[1].Value
+          $name = "$version-build.$env:GITHUB_RUN_NUMBER"
+          $tag = "v$name"
+          $zip = "HardwarReset-$name.zip"
+
+          New-Item -ItemType Directory -Force package | Out-Null
+          foreach ($f in 'HardwarReset.exe', 'dinput8.dll', 'dplayx.dll') {
+            if (-not (Test-Path "dist\$f")) { throw "the build did not produce $f" }
+            Copy-Item "dist\$f" package
+          }
+          Copy-Item README.md 'package\Hardwar Reset - README.md'
+          Copy-Item LICENSE 'package\Hardwar Reset - LICENSE.txt'
+          Compress-Archive -Path package\* -DestinationPath $zip -Force
+
+          $notes = @(
+            'Unzip into the Hardwar game folder (for Steam: `steamapps\common\Hardwar`) and start `HardwarReset.exe`.'
+            'Settings from an earlier version are kept. You need your own copy of the game.'
+            ''
+            "Built from $env:GITHUB_SHA."
+          )
+          Set-Content -Path notes.md -Value $notes -Encoding ascii
+
+          # a re-run of the same workflow run has the same number: replace the file instead of failing
+          gh release view $tag --repo $env:GITHUB_REPOSITORY | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag $zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Hardwar Reset $version (build $env:GITHUB_RUN_NUMBER)" --notes-file notes.md --generate-notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'publishing the release failed' }
