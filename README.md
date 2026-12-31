@@ -40,6 +40,24 @@ To make Steam's **Play** button open the launcher, set this as the game's launch
 
 Or start `HardwarReset.exe` directly.
 
+### Artwork for the Steam library
+
+The `art` folder has pictures in the sizes Steam's library uses, for dressing up the game's
+entry (or a "non-Steam game" entry for `HardwarReset.exe`):
+
+| File | Size | Where Steam uses it |
+|---|---|---|
+| `art/cover-600x900.png` | 600 x 900 | the tall tile in the library's grids |
+| `art/header-920x430.png` | 920 x 430 | the wide tile, as in Recent Games |
+| `art/background-1920x620.png` | 1920 x 620 | the banner at the top of the game's page |
+| `art/logo.png` | 1280 x 412, transparent | the name laid over that banner |
+
+In Steam, right-click the picture you want to replace and choose Manage, Set custom artwork;
+on the game's page, right-click the banner for Set custom background and Set custom logo.
+
+The pictures are drawn by `tools/make-art.ps1` from shapes and numbers alone: no font, and
+nothing taken from the game. Running it again gives the same files.
+
 ### From source
 
     powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Install
