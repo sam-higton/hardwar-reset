@@ -4,8 +4,10 @@
 #   art\background-1920x620.png    the banner behind the game's page (no lettering: Steam lays the logo over it)
 #   art\logo.png                   the lettering on its own, transparent
 #
-# Everything is drawn here from shapes and numbers: a dusk sky, crater rims, a lit settlement, and
-# lettering built from straight strokes. Nothing is taken from the game, and no font is used.
+# Everything is drawn here from shapes and numbers; no picture file and no font is read. The scene
+# (a dusk sky, crater rims, a lit settlement) is this project's own. The HARDWAR lettering is the
+# game's own logo, as its manager program shows it, redrawn as outlines so that it stays sharp at
+# any size; that logo belongs to the game's owners. RESET is in letters built from straight strokes.
 # The same input always gives the same pictures.
 param([string]$Out = (Join-Path $PSScriptRoot '..\art'))
 $ErrorActionPreference = 'Stop'
@@ -446,30 +448,43 @@ public static class Art
     }
 
     // ---- lettering ----------------------------------------------------------------------------
-    // Each letter is a few straight strokes on a grid 6 units high (y down), drawn with a pen
-    // 1.2 units wide: corners are cut at 45 degrees. The "accent" stroke is the bar of the A.
+    // The name, after the game's logo: block letters 18 units high with strokes 6 wide, a bracket
+    // above and below the second "a". Outlines are in units, x from the left of the H and y from
+    // the top of the upper bracket; the whole is MarkW x MarkH.
+    const float MarkW = 163, MarkH = 36;
+    static readonly float[] oH = { 0, 9, 6, 9, 6, 15, 15, 15, 15, 9, 21, 9, 21, 27, 15, 27, 15, 21, 6, 21, 6, 27, 0, 27 };
+    static readonly float[] oA = { 4.5f, 9, 22, 9, 22, 27, 16, 27, 16, 14, 6, 14, 6, 22, 15, 22, 15, 27, 0, 27, 0, 13.5f };
+    static readonly float[] oR = { 4.5f, 9, 16, 9, 16, 14, 6, 14, 6, 27, 0, 27, 0, 13.5f };
+    static readonly float[] oD = { 0, 9, 17.5f, 9, 22, 13.5f, 22, 27, 0, 27, 0, 22, 16, 22, 16, 14, 6, 14, 6, 21, 0, 21 };
+    static readonly float[] oW1 = { 0, 9, 6, 9, 6, 22, 13, 22, 13, 27, 5.5f, 27, 0, 21.5f };
+    static readonly float[] oW2 = { 13, 9, 19, 9, 19, 22, 26, 22, 26, 9, 32, 9, 32, 23.5f, 28.5f, 27, 18.5f, 27, 13, 21.5f };
+    static readonly float[] oBracket = { 123.5f, 0, 146.5f, 0, 150, 3.5f, 150, 7, 145, 7, 145, 4, 125, 4, 125, 7, 120, 7, 120, 3.5f };
+
+    // fills one outline at (left, top), `dx` units along; `flip` turns it over top to bottom
+    static void Outline(Graphics g, Brush b, float[] o, float left, float top, float u, float dx, bool flip)
+    {
+        PointF[] pts = new PointF[o.Length / 2];
+        for (int i = 0; i < pts.Length; i++)
+            pts[i] = new PointF(left + (o[2 * i] + dx) * u, top + (flip ? MarkH - o[2 * i + 1] : o[2 * i + 1]) * u);
+        g.FillPolygon(b, pts);
+    }
+
+    // RESET: each letter is a few straight strokes on a grid 6 units high (y down), corners cut at
+    // 45 degrees, drawn with a pen ResetPen units wide.
     class Glyph
     {
         public float W;
         public float[][] Lines;
-        public int Accent = -1;
         public int Flat = -1;      // a stroke whose ends are cut off flat instead of reaching half a pen width further
-        public bool Closed;
     }
-    const float PenRatio = 1.2f;
+    const float ResetPen = 1.6f;
     static Dictionary<char, Glyph> glyphs = MakeGlyphs();
     static Glyph G(float w, params float[][] lines) { Glyph g = new Glyph(); g.W = w; g.Lines = lines; return g; }
     static Dictionary<char, Glyph> MakeGlyphs()
     {
         Dictionary<char, Glyph> d = new Dictionary<char, Glyph>();
-        d['H'] = G(4, new float[] { 0, 0, 0, 6 }, new float[] { 4, 0, 4, 6 }, new float[] { 0, 3, 4, 3 });
-        d['A'] = G(4, new float[] { 0, 6, 0, 1, 1, 0, 3, 0, 4, 1, 4, 6 }, new float[] { 0.6f, 3.7f, 3.4f, 3.7f });
-        d['A'].Accent = 1;
         d['R'] = G(4, new float[] { 0, 6, 0, 0, 3, 0, 4, 1, 4, 2.6f, 3, 3.6f, 0, 3.6f }, new float[] { 2.0f, 3.6f, 4.08f, 6.9f });
         d['R'].Flat = 1;
-        d['D'] = G(4, new float[] { 0, 0, 3, 0, 4, 1, 4, 5, 3, 6, 0, 6 });
-        d['D'].Closed = true;
-        d['W'] = G(5.6f, new float[] { 0, 0, 0, 5, 1, 6, 4.6f, 6, 5.6f, 5, 5.6f, 0 }, new float[] { 2.8f, 6, 2.8f, 2.0f });
         d['E'] = G(4, new float[] { 4, 0, 0, 0, 0, 6, 4, 6 }, new float[] { 0, 3, 3.1f, 3 });
         d['S'] = G(4, new float[] { 4, 0, 1, 0, 0, 1, 0, 2, 1, 3, 3, 3, 4, 4, 4, 5, 3, 6, 0, 6 });
         d['T'] = G(4, new float[] { 0, 0, 4, 0 }, new float[] { 2, 0, 2, 6 });
@@ -482,9 +497,9 @@ public static class Art
         return w - gap;
     }
     // x, y: the top left of the strokes' centre lines; the ink reaches half a pen width further out
-    static void DrawWord(Graphics g, string s, float x, float y, float u, float gap, Brush ink, Brush accent)
+    static void DrawWord(Graphics g, string s, float x, float y, float u, float gap, Brush ink)
     {
-        float t = PenRatio * u, cx = x;
+        float t = ResetPen * u, cx = x;
         foreach (char ch in s)
         {
             Glyph gl = glyphs[ch];
@@ -495,15 +510,13 @@ public static class Art
                 float[] l = gl.Lines[i];
                 PointF[] pts = new PointF[l.Length / 2];
                 for (int j = 0; j < pts.Length; j++) pts[j] = new PointF(cx + l[2 * j] * u, y + l[2 * j + 1] * u);
-                bool isAccent = i == gl.Accent, flat = isAccent || i == gl.Flat;
-                using (Pen p = new Pen(isAccent ? accent : ink, t))
+                using (Pen p = new Pen(ink, t))
                 {
                     p.LineJoin = LineJoin.Miter;
                     p.MiterLimit = 8;
-                    p.StartCap = flat ? LineCap.Flat : LineCap.Square;
-                    p.EndCap = flat ? LineCap.Flat : LineCap.Square;
-                    if (gl.Closed && i == 0) g.DrawPolygon(p, pts);
-                    else g.DrawLines(p, pts);
+                    p.StartCap = i == gl.Flat ? LineCap.Flat : LineCap.Square;
+                    p.EndCap = i == gl.Flat ? LineCap.Flat : LineCap.Square;
+                    g.DrawLines(p, pts);
                 }
             }
             g.Restore(st);
@@ -511,29 +524,32 @@ public static class Art
         }
     }
 
-    const float NameUnits = 41.6f + PenRatio;   // the width of HARDWAR's ink, in units
-    const float BlockUnits = 12.1f;             // the height of the whole block: name, rule and RESET
-
-    // HARDWAR, and under it a thin rule running into RESET at the right
+    // The whole name: the letters, the two brackets, and RESET in the band of the lower bracket
+    // with a rule running from it to the bracket. u: the size of one unit.
     static void DrawBlock(Graphics g, float left, float top, float u, Brush ink, Brush accent)
     {
-        float t = PenRatio * u, gap = 2.0f * u;
-        float x = left + t / 2, y = top + t / 2;
-        DrawWord(g, "HARDWAR", x, y, u, gap, ink, accent);
-        float v = 0.40f * u, vt = PenRatio * v, vgap = 4.2f * v;
-        float rw = WordWidth("RESET", v, vgap);
-        float right = left + NameUnits * u;
-        float ry = top + 7.2f * u + 1.7f * u + vt / 2;
-        DrawWord(g, "RESET", right - vt / 2 - rw, ry, v, vgap, accent, accent);
-        float ruleY = ry + 3 * v, ruleH = 0.20f * u;
-        g.FillRectangle(accent, left, ruleY - ruleH / 2, right - rw - vt - 1.6f * u - left, ruleH);
+        Outline(g, ink, oH, left, top, u, 0, false);
+        Outline(g, ink, oA, left, top, u, 23, false);
+        Outline(g, ink, oR, left, top, u, 47, false);
+        Outline(g, ink, oD, left, top, u, 65, false);
+        Outline(g, ink, oW1, left, top, u, 89, false);
+        Outline(g, ink, oW2, left, top, u, 89, false);
+        Outline(g, ink, oA, left, top, u, 123, false);
+        Outline(g, ink, oR, left, top, u, 147, false);
+        Outline(g, accent, oBracket, left, top, u, 0, false);
+        Outline(g, accent, oBracket, left, top, u, 0, true);
+
+        float v = 7 * u / (6 + ResetPen), t = ResetPen * v, gap = 3.6f * v;   // 7 units high, as the bracket's band is
+        DrawWord(g, "RESET", left + t / 2, top + 29 * u + t / 2, v, gap, accent);
+        float end = WordWidth("RESET", v, gap) + t + 3.5f * u, ruleH = 0.9f * u;
+        g.FillRectangle(accent, left + end, top + 32.5f * u - ruleH / 2, 116.5f * u - end, ruleH);
     }
 
-    // the lettering with a soft shadow, centred on cx, its ink `inkW` wide and starting at `top`
+    // the name with a soft shadow, centred on cx, `inkW` wide and starting at `top`
     static void Wordmark(Bitmap b, float cx, float top, float inkW, double shadow)
     {
         int W = b.Width, H = b.Height;
-        float u = inkW / NameUnits, left = cx - inkW / 2;
+        float u = inkW / MarkW, left = cx - inkW / 2;
         if (shadow > 0)
             using (Bitmap sh = new Bitmap(W, H, PixelFormat.Format32bppArgb))
             {
@@ -541,17 +557,18 @@ public static class Art
                 using (SolidBrush k = new SolidBrush(Color.Black))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    DrawBlock(g, left, top + 0.22f * u, u, k, k);
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    DrawBlock(g, left, top + 0.8f * u, u, k, k);
                 }
                 byte[] px = GetBytes(sh);
-                Blur(px, W, H, Math.Max(2, (int)(0.42f * u)));
+                Blur(px, W, H, Math.Max(2, (int)(1.5f * u)));
                 for (int i = 3; i < px.Length; i += 4) { int a = (int)(px[i] * shadow); px[i] = (byte)(a > 255 ? 255 : a); px[i - 1] = px[i - 2] = px[i - 3] = 0; }
                 SetBytes(sh, px);
                 using (Graphics g = Graphics.FromImage(b)) g.DrawImageUnscaled(sh, 0, 0);
             }
         using (Graphics g = Graphics.FromImage(b))
-        using (LinearGradientBrush ink = new LinearGradientBrush(new PointF(0, top - 3), new PointF(0, top + 7.2f * u + 3), C(0xFCF7EC), C(0xD9CEBA)))
-        using (SolidBrush accent = new SolidBrush(C(0xFF8A1F)))
+        using (SolidBrush ink = new SolidBrush(C(0xFFFBF0)))       // the logo's own two colours
+        using (SolidBrush accent = new SolidBrush(C(0xF78421)))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -585,7 +602,7 @@ public static class Art
         using (Bitmap b = Scene(920, 430, 0.765, 0.76, 0.62, 23, 0.62, false, 0.75, crafts, null))
         {
             Finish(b, 23, 0.55, 2.2);
-            Wordmark(b, 460, 42, 580, 0.85);
+            Wordmark(b, 460, 50, 690, 0.85);
             SaveOpaque(b, path);
         }
     }
@@ -595,14 +612,14 @@ public static class Art
         using (Bitmap b = Scene(600, 900, 0.725, 0.60, 0.88, 37, 0.56, true, 1.0, crafts, new float[] { 0.655f, 0.495f, 84, -16 }))
         {
             Finish(b, 37, 0.6, 2.2);
-            Wordmark(b, 300, 186, 500, 0.85);
+            Wordmark(b, 300, 204, 530, 0.85);
             SaveOpaque(b, path);
         }
     }
     public static void Logo(string path)
     {
-        float inkW = 1200, u = inkW / NameUnits;
-        int H = (int)Math.Ceiling(BlockUnits * u) + 2 * 36;
+        float inkW = 1200, u = inkW / MarkW;
+        int H = (int)Math.Ceiling(MarkH * u) + 2 * 36;
         using (Bitmap b = new Bitmap(1280, H, PixelFormat.Format32bppArgb))
         {
             using (Graphics g = Graphics.FromImage(b)) g.Clear(Color.Transparent);
