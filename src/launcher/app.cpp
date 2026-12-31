@@ -15,6 +15,7 @@
 #include "common/png.h"
 #include "launcher/app.h"
 #include "launcher/model.h"
+#include "launcher/resource.h"
 
 namespace hw::launcher {
 
@@ -1215,10 +1216,9 @@ int Run(HINSTANCE instance) {
     wc.hInstance = instance;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = kClass;
-    HICON big = nullptr, little = nullptr;
-    if (g_m.exeFound) ExtractIconExW((g_m.gameDir + L"\\HardwarW.exe").c_str(), 0, &big, &little, 1);   // the game's own icon
-    wc.hIcon = big;
-    wc.hIconSm = little;
+    // the program's own icon, in the sizes this system uses for the taskbar and the title bar
+    wc.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+    wc.hIconSm = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     RegisterClassExW(&wc);
 
     // centred on the main screen, sized for that screen's scaling

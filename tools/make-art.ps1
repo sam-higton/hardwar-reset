@@ -1,15 +1,23 @@
-# Draws the project's artwork: library images in the sizes Steam uses for a game's custom artwork.
+# Draws the project's artwork: library images in the sizes Steam uses for a game's custom artwork,
+# and the program's icon.
 #   art\cover-600x900.png          the tall capsule
 #   art\header-920x430.png         the wide capsule
 #   art\background-1920x620.png    the banner behind the game's page (no lettering: Steam lays the logo over it)
 #   art\logo.png                   the lettering on its own, transparent
+#   art\icon-256.png               the icon as a picture
+#   src\launcher\app.ico           the icon HardwarReset.exe is built with (16 to 256 pixels)
+#   make-art.ps1 -Sheet <file>     also writes a sheet showing the icon at every size, enlarged
 #
 # Everything is drawn here from shapes and numbers; no picture file and no font is read. The scene
-# (a dusk sky, crater rims, a lit settlement) is this project's own. The HARDWAR lettering is the
-# game's own logo, as its manager program shows it, redrawn as outlines so that it stays sharp at
-# any size; that logo belongs to the game's owners. RESET is in letters built from straight strokes.
-# The same input always gives the same pictures.
-param([string]$Out = (Join-Path $PSScriptRoot '..\art'))
+# (a dusk sky, crater rims, a lit settlement) is this project's own. The HARDWAR lettering and the
+# skull emblem of the icon are the game's own, as its manager program shows them, redrawn as outlines
+# so that they stay sharp at any size; they belong to the game's owners. RESET is in letters built
+# from straight strokes. The same input always gives the same files.
+param(
+    [string]$Out = (Join-Path $PSScriptRoot '..\art'),
+    [string]$Ico = (Join-Path $PSScriptRoot '..\src\launcher\app.ico'),
+    [string]$Sheet = ''
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -18,6 +26,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 
 public static class Art
@@ -627,6 +636,169 @@ public static class Art
             b.Save(path, ImageFormat.Png);
         }
     }
+
+    // ---- the icon ---------------------------------------------------------------------------------
+    // The game's emblem, a skull over two brackets, on a dark tile: the skull in the logo's cream
+    // and the brackets in its orange. Outlines are in units, x from the centre line and y from the
+    // top of the skull; the emblem is 97 wide and 100 high.
+    static readonly float[] eSkull = { -17, 0, 17, 0, 34, 17, 34, 43, 18, 43, 12, 61, 6, 43, 0, 61, -6, 43, -12, 61, -18, 43, -34, 43, -34, 17 };
+    static readonly float[] eSlot = { -5, 5, 5, 5, 5, 21, -5, 21 };
+    static readonly float[] eEye = { 16.5f, 16, 22.5f, 16, 22.5f, 26.5f, 14, 35, 2, 35, 2, 26, 16.5f, 26 };
+    static readonly float[] eBracket = { -48.5f, 50, -28.5f, 50, -28.5f, 65, 28.5f, 65, 28.5f, 50, 48.5f, 50, 48.5f, 59.5f, 35, 73, -35, 73, -48.5f, 59.5f };
+    const float EmblemW = 97, EmblemH = 100;
+
+    static PointF[] Shape(float[] o, float cx, float top, float u, bool mirror, bool flip)
+    {
+        PointF[] pts = new PointF[o.Length / 2];
+        for (int i = 0; i < pts.Length; i++)
+            pts[i] = new PointF(cx + (mirror ? -o[2 * i] : o[2 * i]) * u, top + (flip ? 150 - o[2 * i + 1] : o[2 * i + 1]) * u);
+        return pts;
+    }
+    static void Emblem(Graphics g, float cx, float top, float u, Brush skull, Brush brackets, bool slot)
+    {
+        using (GraphicsPath p = new GraphicsPath(FillMode.Alternate))
+        {
+            p.AddPolygon(Shape(eSkull, cx, top, u, false, false));   // the slot and the eyes are holes in it
+            if (slot) p.AddPolygon(Shape(eSlot, cx, top, u, false, false));
+            p.AddPolygon(Shape(eEye, cx, top, u, false, false));
+            p.AddPolygon(Shape(eEye, cx, top, u, true, false));
+            g.FillPath(skull, p);
+        }
+        g.FillPolygon(brackets, Shape(eBracket, cx, top, u, false, false));
+        g.FillPolygon(brackets, Shape(eBracket, cx, top, u, false, true));   // the lower one is the upper one turned over
+    }
+
+    // One size of the icon, drawn eight times larger and scaled down.
+    static Bitmap IconImage(int size)
+    {
+        const int ss = 8;
+        int n = size * ss;
+        bool small = size < 48;                       // small sizes use every pixel: no margin round the tile
+        bool tiny = size < 32;                        // and the smallest leave out the slot in the forehead, which would only be a smudge
+        float inset = small ? 0 : n * 0.03f, side = n - 2 * inset, radius = side * 0.21f;
+        Bitmap fin = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using (Bitmap big = new Bitmap(n, n, PixelFormat.Format32bppArgb))
+        {
+            using (Graphics g = Graphics.FromImage(big))
+            using (GraphicsPath tile = new GraphicsPath())
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                float d = radius * 2, x0 = inset, y0 = inset, x1 = inset + side, y1 = inset + side;
+                tile.AddArc(x0, y0, d, d, 180, 90);
+                tile.AddArc(x1 - d, y0, d, d, 270, 90);
+                tile.AddArc(x1 - d, y1 - d, d, d, 0, 90);
+                tile.AddArc(x0, y1 - d, d, d, 90, 90);
+                tile.CloseFigure();
+                using (LinearGradientBrush b = new LinearGradientBrush(new PointF(0, y0 - 1), new PointF(0, y1 + 1), C(0x30211A), C(0x120D0C)))
+                    g.FillPath(b, tile);
+                GraphicsState st = g.Save();
+                g.SetClip(tile, CombineMode.Intersect);
+                Glow(g, n * 0.5f, n * 0.62f, side * 0.62f, side * 0.5f, C(0xF78421, 46));   // a little of the dusk behind the emblem
+                g.Restore(st);
+                using (Pen edge = new Pen(small ? C(0x46332A) : C(0x5A3F30), small ? ss * 0.5f : n / 64f))
+                {
+                    edge.Alignment = PenAlignment.Inset;
+                    g.DrawPath(edge, tile);
+                }
+                float u = side * (tiny ? 0.82f : small ? 0.76f : 0.68f) / EmblemH;
+                using (LinearGradientBrush skull = new LinearGradientBrush(new PointF(0, (n - EmblemH * u) / 2 - 1), new PointF(0, (n + EmblemH * u) / 2 + 1), C(0xFFFBF0), C(0xEADFCB)))
+                using (SolidBrush brackets = new SolidBrush(C(0xF78421)))
+                    Emblem(g, n / 2f, (n - EmblemH * u) / 2, u, skull, brackets, !tiny);
+            }
+            using (Graphics g = Graphics.FromImage(fin))
+            using (ImageAttributes ia = new ImageAttributes())
+            {
+                ia.SetWrapMode(WrapMode.TileFlipXY);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.DrawImage(big, new Rectangle(0, 0, size, size), 0, 0, n, n, GraphicsUnit.Pixel, ia);
+            }
+        }
+        return fin;
+    }
+
+    // One picture of an .ico file in the classic form: a 32-bit bitmap, bottom row first, followed
+    // by a one-bit mask of the fully transparent pixels.
+    static byte[] IconDib(Bitmap b)
+    {
+        int s = b.Width, maskStride = ((s + 31) / 32) * 4;
+        byte[] px = GetBytes(b);
+        using (MemoryStream m = new MemoryStream())
+        using (BinaryWriter w = new BinaryWriter(m))
+        {
+            w.Write(40); w.Write(s); w.Write(s * 2); w.Write((short)1); w.Write((short)32);
+            w.Write(0); w.Write(s * s * 4 + maskStride * s); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+            for (int y = s - 1; y >= 0; y--) w.Write(px, y * s * 4, s * 4);
+            byte[] mask = new byte[maskStride];
+            for (int y = s - 1; y >= 0; y--)
+            {
+                Array.Clear(mask, 0, mask.Length);
+                for (int x = 0; x < s; x++) if (px[(y * s + x) * 4 + 3] == 0) mask[x / 8] |= (byte)(0x80 >> (x % 8));
+                w.Write(mask);
+            }
+            w.Flush();
+            return m.ToArray();
+        }
+    }
+    static readonly int[] IconSizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+
+    // The .ico (every size; the largest stored as a PNG, as Windows expects) and the 256 pixel picture.
+    public static void Icon(string icoPath, string pngPath)
+    {
+        List<byte[]> images = new List<byte[]>();
+        foreach (int size in IconSizes)
+            using (Bitmap b = IconImage(size))
+            {
+                if (size < 256) { images.Add(IconDib(b)); continue; }
+                using (MemoryStream m = new MemoryStream()) { b.Save(m, ImageFormat.Png); images.Add(m.ToArray()); }
+                b.Save(pngPath, ImageFormat.Png);
+            }
+        using (FileStream f = File.Create(icoPath))
+        using (BinaryWriter w = new BinaryWriter(f))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)IconSizes.Length);
+            int at = 6 + 16 * IconSizes.Length;
+            for (int i = 0; i < IconSizes.Length; i++)
+            {
+                byte dim = (byte)(IconSizes[i] >= 256 ? 0 : IconSizes[i]);
+                w.Write(dim); w.Write(dim); w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length); w.Write(at);
+                at += images[i].Length;
+            }
+            foreach (byte[] image in images) w.Write(image);
+        }
+    }
+
+    // Every size of the icon, enlarged without smoothing, on a dark and on a light strip.
+    public static void IconSheet(string path)
+    {
+        const int cell = 272, zoomTo = 256;
+        using (Bitmap sheet = new Bitmap(cell * IconSizes.Length, cell * 2 + 80 * 2, PixelFormat.Format24bppRgb))
+        {
+            using (Graphics g = Graphics.FromImage(sheet))
+            {
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                for (int row = 0; row < 2; row++)
+                {
+                    int top = row * (cell + 80);
+                    using (SolidBrush back = new SolidBrush(row == 0 ? C(0x202020) : C(0xF3F3F3)))
+                        g.FillRectangle(back, 0, top, sheet.Width, cell + 80);
+                    for (int i = 0; i < IconSizes.Length; i++)
+                        using (Bitmap b = IconImage(IconSizes[i]))
+                        {
+                            int zoom = Math.Max(1, zoomTo / IconSizes[i]), shown = IconSizes[i] * zoom;
+                            g.DrawImage(b, new Rectangle(i * cell + (cell - shown) / 2, top + (cell - shown) / 2, shown, shown), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel);
+                            g.DrawImage(b, new Rectangle(i * cell + (cell - IconSizes[i]) / 2, top + cell + (80 - Math.Min(64, IconSizes[i])) / 2, Math.Min(64, IconSizes[i]), Math.Min(64, IconSizes[i])), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel);
+                        }
+                }
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
 }
 '@
 
@@ -636,8 +808,12 @@ $Out = (Resolve-Path $Out).Path
 [Art]::Header((Join-Path $Out 'header-920x430.png'))
 [Art]::Cover((Join-Path $Out 'cover-600x900.png'))
 [Art]::Logo((Join-Path $Out 'logo.png'))
+$Ico = [System.IO.Path]::GetFullPath($Ico)
+[Art]::Icon($Ico, (Join-Path $Out 'icon-256.png'))
+if ($Sheet) { [Art]::IconSheet([System.IO.Path]::GetFullPath($Sheet)) }
 Get-ChildItem $Out -Filter *.png | ForEach-Object {
     $img = [System.Drawing.Image]::FromFile($_.FullName)
     '{0}  {1} x {2}  {3:N0} bytes' -f $_.Name, $img.Width, $img.Height, $_.Length
     $img.Dispose()
 }
+'{0}  {1:N0} bytes' -f (Split-Path $Ico -Leaf), (Get-Item $Ico).Length

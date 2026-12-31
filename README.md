@@ -51,14 +51,16 @@ entry (or a "non-Steam game" entry for `HardwarReset.exe`):
 | `art/header-920x430.png` | 920 x 430 | the wide tile, as in Recent Games |
 | `art/background-1920x620.png` | 1920 x 620 | the banner at the top of the game's page |
 | `art/logo.png` | 1280 x 338, transparent | the name laid over that banner |
+| `art/icon-256.png` | 256 x 256, transparent | the program's icon as a picture, for a shortcut's icon |
 
 In Steam, right-click the picture you want to replace and choose Manage, Set custom artwork;
 on the game's page, right-click the banner for Set custom background and Set custom logo.
 
 The pictures are drawn by `tools/make-art.ps1` from shapes and numbers alone; it reads no
-picture file and no font, and running it again gives the same files. The scene is this
-project's own. The HARDWAR lettering is the game's logo, redrawn as outlines to match the
-one the launcher shows; that logo belongs to the game's owners.
+picture file and no font, and running it again gives the same files. It also writes
+`src/launcher/app.ico`, the icon `HardwarReset.exe` is built with. The scene is this
+project's own. The HARDWAR lettering and the icon's skull emblem are the game's, redrawn as
+outlines from the picture in its manager program; they belong to the game's owners.
 
 ### From source
 
@@ -216,5 +218,5 @@ game's registry settings back afterwards, so the player's settings are never tou
 ## Licence
 
 MIT; see `LICENSE`. Hardwar itself belongs to its owners and is not part of this project.
-The Hardwar name and logo, which the artwork's lettering follows, are theirs too and are not
-covered by this licence.
+The Hardwar name, logo and skull emblem, which the artwork and the icon follow, are theirs
+too and are not covered by this licence.

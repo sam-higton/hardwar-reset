@@ -84,7 +84,7 @@ hwrt_version_resource(hwrt_dplay dplayx.dll "Hardwar Reset: DirectPlay pass-thro
 add_executable(hwrt_launcher WIN32 src/launcher/app.cpp src/launcher/pages.cpp src/launcher/model.cpp
     src/launcher/app.h src/launcher/model.h src/launcher/resource.h src/common/padmap.h src/launcher/launcher.manifest
     src/launcher/launcher.rc)
-set_source_files_properties(src/launcher/launcher.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/config/hardwar-reset.default.ini)
+set_source_files_properties(src/launcher/launcher.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/config/hardwar-reset.default.ini;${CMAKE_SOURCE_DIR}/src/launcher/app.ico")
 set_target_properties(hwrt_launcher PROPERTIES OUTPUT_NAME HardwarReset)
 target_include_directories(hwrt_launcher PRIVATE src)
 target_compile_definitions(hwrt_launcher PRIVATE UNICODE _UNICODE)
