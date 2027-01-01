@@ -210,8 +210,8 @@ screen: with supersampling the view has four pixels to each of the screen's, and
 its share, so the light costs little more while edges get the full benefit. Bounced light and
 reflections are traced at the screen's resolution, not the supersampled one; clouds and lit
 haze at half the screen's. Anti-aliasing (MSAA) smooths only what the game still draws itself.
-Graphics built into a processor can trace rays too, but slowly: the Radeon tried here needs
-about 30 for Low and over 90 for High at 1280×720.
+Graphics built into a processor can trace rays too, but too slowly to keep the game's frame
+rate: the Radeon tried here needs about 42 for Low and about 118 for High at 1280×720.
 
 Not there yet: glass and smoke lit by the new lights, the light of your own shots and of
 explosions on what is around them, and light that has bounced more than once (a small share of
