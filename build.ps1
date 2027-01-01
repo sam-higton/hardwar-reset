@@ -101,6 +101,10 @@ $build = Join-Path $work 'build'          # 32-bit: runtime and launcher
 $build64 = Join-Path $build 'x64'         # 64-bit: render helper
 Build-Tree 'vcvarsamd64_x86.bat' $build
 Build-Tree 'vcvars64.bat' $build64 $(if ($RequireVulkan) { '-DHWRT_REQUIRE_VULKAN=ON' })
+# The launcher looks for the render helper beside itself, so one started from the build folder
+# gets a copy there too.
+$helper = Join-Path $build64 'HardwarResetRender.exe'
+if (Test-Path $helper) { Copy-Item $helper $build -Force }
 
 # --- collect ----------------------------------------------------------------------------
 $dist = Join-Path $work 'dist'
