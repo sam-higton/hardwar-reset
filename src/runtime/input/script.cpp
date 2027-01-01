@@ -9,6 +9,9 @@
 //   mbtn <n> down|up          hold or release mouse button n (0 = left)
 //   click [ms]                left click
 //   shot <name>               capture the next presented frame to <name>.png
+//   dump <addr> <n> <name>    write n bytes of the game's memory to <name>.bin (address: hex, a+b, [a])
+//   poke <addr> <value>       put a 32-bit value (hex) into the game's memory: for tests that need a state
+//                             the game takes long to reach (night). Changes the running game only.
 //   log <text>                write a line to the log
 //   quit                      end the game process
 #include "input/script.h"
@@ -29,6 +32,33 @@
 #include "trace/trace.h"
 
 namespace hw::script {
+
+// An address for "dump": hex numbers, sums (a+b) and [a], the 32-bit value stored at a.
+static bool EvalAddress(const char*& p, uintptr_t& out) {
+    uintptr_t total = 0;
+    for (;;) {
+        uintptr_t v = 0;
+        if (*p == '[') {
+            ++p;
+            if (!EvalAddress(p, v) || *p != ']') return false;
+            ++p;
+            uint32_t stored = 0;
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), (LPCVOID)v, &stored, sizeof(stored), &got) || got != sizeof(stored)) return false;
+            v = stored;
+        } else {
+            char* end = nullptr;
+            v = strtoul(p, &end, 16);
+            if (end == p) return false;
+            p = end;
+        }
+        total += v;
+        if (*p != '+') break;
+        ++p;
+    }
+    out = total;
+    return true;
+}
 
 struct KeyName { const char* name; BYTE scan; };
 static const KeyName kKeys[] = {
@@ -258,6 +288,46 @@ static DWORD WINAPI Run(LPVOID param) {
                     out += b;
                 }
                 LOGI("script: peek %X:%s", addr, out.c_str());
+            }
+        } else if (cmd == "dump") {
+            // dump <address> <bytes> <name>: write that much of the game's memory to <name>.bin beside the
+            // captures. The address is hex and may add (a+b) and follow pointers ([a] = the 32-bit value
+            // stored at a), without spaces: dump [[540168]+8]+10 256 device. Memory that cannot be read
+            // (a stale pointer) is reported, not fatal.
+            std::string where, name;
+            unsigned bytes = 0;
+            ss >> where >> std::dec >> bytes >> name;
+            const char* p = where.c_str();
+            uintptr_t addr = 0;
+            if (!g_rt.knownBuild || name.empty() || bytes == 0 || bytes > (64u << 20)) {
+                LOGE("script: dump needs an address, a size and a name");
+            } else if (!EvalAddress(p, addr) || *p) {
+                LOGE("script: dump %s: the address cannot be worked out (bad text, or a pointer on the way cannot be read)", where.c_str());
+            } else {
+                std::vector<uint8_t> data(bytes);
+                SIZE_T got = 0;
+                ReadProcessMemory(GetCurrentProcess(), (LPCVOID)addr, data.data(), bytes, &got);   // as far as it is readable
+                std::wstring path = CapturePath(Widen(name));
+                path.replace(path.size() - 4, 4, L".bin");
+                FILE* f = _wfopen(path.c_str(), L"wb");
+                if (f) {
+                    fwrite(data.data(), 1, got, f);
+                    fclose(f);
+                }
+                LOGI("script: dump %s = %08X: %u of %u bytes to %s.bin%s", where.c_str(), (unsigned)addr, (unsigned)got, bytes, name.c_str(), f ? "" : " (the file could not be written)");
+            }
+        } else if (cmd == "poke") {
+            std::string where;
+            unsigned value = 0;
+            ss >> where >> std::hex >> value >> std::dec;
+            const char* p = where.c_str();
+            uintptr_t addr = 0;
+            if (!g_rt.knownBuild || !EvalAddress(p, addr) || *p || IsBadWritePtr((void*)addr, 4)) {
+                LOGE("script: poke %s: the address cannot be worked out or written to", where.c_str());
+            } else {
+                unsigned before = *(unsigned*)addr;
+                *(unsigned*)addr = value;
+                LOGI("script: poke %s = %08X: %08X, was %08X", where.c_str(), (unsigned)addr, value, before);
             }
         } else if (cmd == "scanf" || cmd == "scani") {
             // scanf <value> / scani <value>: log where a float or integer value sits in the game's static data (known build only).

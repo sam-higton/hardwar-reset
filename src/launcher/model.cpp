@@ -290,14 +290,104 @@ bool WriteDefaultSettings(const std::wstring& path) {
 
 }  // namespace
 
+// ---- what the graphics can do ----------------------------------------------------------------
+
+namespace {
+GraphicsAnswered g_graphics;
+HANDLE g_graphicsHelper = nullptr, g_graphicsSays = nullptr;
+}  // namespace
+
+void AskGraphics() {
+    if (g_graphics.state != 0 && g_graphics.state != 3) return;
+    std::wstring helper;
+    for (const std::wstring& dir : {OwnDir(), g_m.gameDir}) {
+        std::wstring product, version;
+        if (helper.empty() && !dir.empty() && VersionStrings(dir + L"\\HardwarResetRender.exe", product, version) && product == L"Hardwar Reset")
+            helper = dir + L"\\HardwarResetRender.exe";
+    }
+    if (helper.empty()) {
+        g_graphics.state = 3;
+        return;
+    }
+    g_graphics.state = 4;
+    // its answer comes through a pipe; it has no window and makes no sound
+    SECURITY_ATTRIBUTES inherit = {sizeof(inherit), nullptr, TRUE};
+    HANDLE read = nullptr, write = nullptr;
+    if (!CreatePipe(&read, &write, &inherit, 0)) return;
+    SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {sizeof(si)};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = write;
+    PROCESS_INFORMATION pi = {};
+    std::wstring command = L"\"" + helper + L"\" --probe";
+    const BOOL started = CreateProcessW(helper.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(write);
+    if (!started) {
+        CloseHandle(read);
+        return;
+    }
+    CloseHandle(pi.hThread);
+    g_graphicsHelper = pi.hProcess;
+    g_graphicsSays = read;
+    g_graphics.state = 1;
+}
+
+const GraphicsAnswered& GraphicsAnswer() {
+    AskGraphics();   // (again when there was no helper to ask: it may have been put in place since)
+    if (g_graphics.state != 1) return g_graphics;
+    g_graphics.state = 4;
+    // The helper needs a fraction of a second; a graphics driver that is slow to load gets a few.
+    if (WaitForSingleObject(g_graphicsHelper, 4000) == WAIT_OBJECT_0) {
+        std::string text;
+        char piece[512];
+        DWORD got = 0;
+        while (text.size() < 8192 && ReadFile(g_graphicsSays, piece, sizeof(piece), &got, nullptr) && got > 0) text.append(piece, got);
+        bool any = false;
+        for (size_t at = 0; at < text.size();) {
+            size_t end = text.find('\n', at);
+            if (end == std::string::npos) end = text.size();
+            std::string line = text.substr(at, end - at);
+            at = end + 1;
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            const std::string name = line.substr(0, eq), value = line.substr(eq + 1);
+            const std::wstring wide(value.begin(), value.end());
+            if (name == "vulkan") {
+                g_graphics.vulkan = value == "1";
+                any = true;
+            } else if (name == "rays") {
+                g_graphics.rays = value == "1";
+            } else if (name == "card") {
+                g_graphics.card = wide;
+            } else if (name == "why") {
+                g_graphics.why = wide;
+            }
+        }
+        if (any) g_graphics.state = 2;
+    } else {
+        TerminateProcess(g_graphicsHelper, 1);
+    }
+    CloseHandle(g_graphicsHelper);
+    CloseHandle(g_graphicsSays);
+    g_graphicsHelper = g_graphicsSays = nullptr;
+    return g_graphics;
+}
+
 bool InstallRuntime(std::wstring& error) {
     if (!g_m.exeFound) {
         error = L"The game has not been found yet.";
         return false;
     }
-    const wchar_t* files[] = {L"dinput8.dll", L"dplayx.dll"};
+    // The render helper goes along when it is here; the game runs without it (the renderer
+    // inside the runtime is used then).
+    std::vector<const wchar_t*> files = {L"dinput8.dll", L"dplayx.dll"};
     std::wstring from = OwnDir(), to = g_m.gameDir;
     if (!SameDir(from, to)) {
+        {
+            std::wstring product, version;
+            if (VersionStrings(from + L"\\HardwarResetRender.exe", product, version) && product == L"Hardwar Reset") files.push_back(L"HardwarResetRender.exe");
+        }
         // look before touching anything: ours must be here, and nobody else's file may be in the way there
         for (const wchar_t* f : files) {
             std::wstring product, version;

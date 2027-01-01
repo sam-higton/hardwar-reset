@@ -52,8 +52,20 @@ void Locate();   // finds the game and fills in the checks; safe to call again
 // (data, videos, saved worlds) at it; an empty path goes back to finding the game automatically.
 bool SetGameDir(const std::wstring& dir, std::wstring& error);
 bool PointGameAtFolder(std::wstring& error);          // the game's own folder settings -> gameDir
-bool InstallRuntime(std::wstring& error);             // copies dinput8.dll and dplayx.dll into gameDir, and default settings if there are none
+bool InstallRuntime(std::wstring& error);             // copies dinput8.dll, dplayx.dll and the render helper into gameDir, and default settings if there are none
 std::wstring OwnVersion();
+
+// What this computer's graphics can do, as the render helper finds it (the launcher is a 32-bit
+// program, and graphics drivers tell only 64-bit ones about ray tracing). The helper is asked
+// once, in the background: AskGraphics starts it and returns at once, GraphicsAnswer waits a
+// moment for the answer if it is still out.
+struct GraphicsAnswered {
+    int state = 0;                  // 0 not asked, 1 being asked, 2 answered, 3 no render helper to ask, 4 it gave no answer
+    bool vulkan = false, rays = false;
+    std::wstring card, why;         // the graphics card the Vulkan renderer would draw with; the reason for a no
+};
+void AskGraphics();
+const GraphicsAnswered& GraphicsAnswer();
 
 // The Hardwar wordmark from the game's own manager program (Hardman.exe): coverage of the
 // letters and of the orange bracket, each 0..255, w x h. False when it is not there.

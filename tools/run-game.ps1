@@ -56,6 +56,7 @@ if ($Res -match '^(\d+)x(\d+)$') { $testreg.ResolutionX = [int]$matches[1]; $tes
 if ($Windowed -ge 0) { $testreg.Windowed = $Windowed }
 if ($SkipVideo -ge 0) { $testreg.SkipAllVideo = $SkipVideo }
 if ($Mute -ge 1) { foreach ($n in 'SoundEnabled', 'Music', 'HangarSounds', 'SoundCompVoice') { $testreg[$n] = 0 } }
+if ($sections.Contains('testreg')) { foreach ($k in $sections.testreg.Keys) { $testreg[$k] = $sections.testreg[$k] } }   # -Extra may set the game's own options too ("testreg.Clouds=0")
 $sections.testreg = $testreg
 
 $ini = New-Object System.Text.StringBuilder
@@ -74,13 +75,18 @@ if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force 
 $run = Join-Path $root 'local\testgame'
 New-Item -ItemType Directory -Force $run | Out-Null
 if (-not $Runtime) { $Runtime = Join-Path $root 'dist' }
-$ours = 'dinput8.dll', 'dplayx.dll'
+$ours = 'dinput8.dll', 'dplayx.dll', 'HardwarResetRender.exe'
 foreach ($src in (Get-ChildItem -LiteralPath $GameDir -File | Where-Object { ($_.Extension -ieq '.dll' -or $_.Name -ieq 'HardwarW.exe' -or $_.Name -ieq 'dxwrapper.ini') -and $ours -notcontains $_.Name })) {
     $dst = Join-Path $run $src.Name
     $have = Get-Item -LiteralPath $dst -ErrorAction SilentlyContinue
     if (-not $have -or $have.Length -ne $src.Length -or $have.LastWriteTimeUtc -ne $src.LastWriteTimeUtc) { Copy-Item -LiteralPath $src.FullName $dst -Force }
 }
-foreach ($f in $ours) { Copy-Item -LiteralPath (Join-Path $Runtime $f) (Join-Path $run $f) -Force }
+foreach ($f in $ours) {
+    $from = Join-Path $Runtime $f
+    if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from (Join-Path $run $f) -Force }
+    elseif ($f -like '*.dll') { throw "$f is not in $Runtime" }
+    elseif (Test-Path -LiteralPath (Join-Path $run $f)) { Remove-Item -LiteralPath (Join-Path $run $f) -Force }   # not one from an earlier build
+}
 
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;

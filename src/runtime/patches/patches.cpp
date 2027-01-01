@@ -7,33 +7,13 @@
 
 #include "ddraw/dd.h"
 #include "input/pad.h"
+#include "patches/hook.h"
 #include "patches/menunav.h"
 #include "runtime.h"
 
 namespace hw::patches {
 
 namespace {
-
-// Replaces the target of a 5-byte "call rel32" at `site`, after checking it currently calls `expected`.
-bool RedirectCall(DWORD site, DWORD expected, void* replacement, const char* what) {
-    BYTE* p = (BYTE*)(DWORD_PTR)site;
-    LONG rel = 0;
-    memcpy(&rel, p + 1, 4);
-    if (p[0] != 0xE8 || site + 5 + (DWORD)rel != expected) {
-        LOGE("patch: %s not applied: the code at %08X is not what this patch was written for", what, (unsigned)site);
-        return false;
-    }
-    DWORD old = 0;
-    if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old)) {
-        LOGE("patch: %s not applied: cannot make %08X writable", what, (unsigned)site);
-        return false;
-    }
-    LONG newRel = (LONG)((DWORD)(DWORD_PTR)replacement - (site + 5));
-    memcpy(p + 1, &newRel, 4);
-    VirtualProtect(p, 5, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), p, 5);
-    return true;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Wide-screen field of view.
@@ -139,6 +119,17 @@ int __fastcall MenuInputHook(int* out) {
     return menunav::AfterMenuInput(out, result);
 }
 
+// ---------------------------------------------------------------------------------------------
+// The game's cloud layers. Its routine for them (00406DA0) starts by reading the game's own
+// switch, "mov eax, [00514C04]"; [graphics] clouds decides instead: that instruction becomes
+// "mov eax, 0" (off) or "mov eax, 1" (game, and volumetric, where the renderer leaves the
+// game's layers out when it draws its own clouds and shows them when it cannot). Where the
+// settings say nothing about clouds (a file from before they had a choice), the game's switch
+// stays in charge.
+// ---------------------------------------------------------------------------------------------
+const DWORD kDrawCloudsEntry = 0x00406DA0;
+const BYTE kCloudSwitchRead[5] = {0xA1, 0x04, 0x4C, 0x51, 0x00};
+
 }  // namespace
 
 void Apply() {
@@ -157,6 +148,15 @@ void Apply() {
         for (DWORD site : kMenuInputCalls)
             if (RedirectCall(site, kMenuInput, (void*)MenuInputHook, "menus by controller")) ++done;
         if (done) LOGI("patch: menus by controller on (%d of %d places)", done, (int)(sizeof(kMenuInputCalls) / sizeof(kMenuInputCalls[0])));
+    }
+    {
+        const std::wstring clouds = g_rt.ini.GetStr(L"graphics", L"clouds", L"");
+        const bool off = _wcsicmp(clouds.c_str(), L"off") == 0;
+        const BYTE with[5] = {0xB8, (BYTE)(off ? 0 : 1), 0x00, 0x00, 0x00};
+        if (clouds.empty())
+            LOGI("patch: the game's cloud layers as the game's own option says");
+        else if (ReplaceCode(kDrawCloudsEntry, kCloudSwitchRead, with, sizeof(with), "cloud layers as the launcher says"))
+            LOGI("patch: the game's cloud layers %s", off ? "off" : "on");
     }
 }
 

@@ -1219,6 +1219,7 @@ int Run(HINSTANCE instance) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);   // the folder picker, and WIC when saving a picture
     Locate();
+    AskGraphics();   // (the answer is wanted when the Graphics page is put together)
     LoadXInput();
 
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d)) ||

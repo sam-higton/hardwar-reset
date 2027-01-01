@@ -11,6 +11,7 @@
 #include "common/png.h"
 #include "ddraw/dd.h"
 #include "runtime.h"
+#include "scene/scene.h"
 
 namespace hw {
 
@@ -292,15 +293,62 @@ bool StartBackend(int frameW, int frameH) {
         if (!(s.fov >= 0.5f && s.fov <= 2.0f)) s.fov = 1.0f;   // as patches.cpp reads it
         s.widescreenFix = g_rt.ini.GetBool(L"display", L"widescreen_fix", true);
         s.pictureView = g_rt.ini.GetInt(L"debug", L"picture_view", 0);
-        gfx::Backend* be = gfx::CreateD3D11Backend();
-        if (!be->Init(g_display.hwnd, s)) {
-            delete be;
-            return false;
+        // [graphics] lighting=raytraced: the render helper lights the world anew (scene/capture.cpp reads it out of the game)
+        s.lighting = scene::LightingAsked() ? 1 : 0;
+        {
+            // lighting_quality: low, medium, high or ultra (or 0 to 3)
+            const std::wstring q = g_rt.ini.GetStr(L"graphics", L"lighting_quality", L"high");
+            s.lightingQuality = !_wcsicmp(q.c_str(), L"low") ? 0 : !_wcsicmp(q.c_str(), L"medium") ? 1 : !_wcsicmp(q.c_str(), L"ultra") ? 3 : 2;
+            if (!q.empty() && q[0] >= L'0' && q[0] <= L'3' && q.size() == 1) s.lightingQuality = q[0] - L'0';
         }
+        s.lightingRays = g_rt.ini.GetInt(L"graphics", L"lighting_rays", 0);
+        s.shadowRays = g_rt.ini.GetInt(L"graphics", L"lighting_shadow_rays", -1);
+        s.skyRays = g_rt.ini.GetInt(L"graphics", L"lighting_sky_rays", -1);
+        s.exposure = (float)g_rt.ini.GetFloat(L"graphics", L"lighting_exposure", 0.0);
+        s.lightingView = g_rt.ini.GetInt(L"debug", L"lighting_view", 0);
+        {
+            // clouds: game, volumetric or off; haze: game or volumetric (the volumes need ray-traced
+            // lighting). A settings file from before the clouds had a choice says nothing: then
+            // the game's own "Clouds" option decides whether there are any (see patches.cpp), and
+            // where there are, they are volumetric when the lighting is ray traced.
+            const std::wstring c = g_rt.ini.GetStr(L"graphics", L"clouds", L""), h = g_rt.ini.GetStr(L"graphics", L"haze", L"volumetric");
+            s.clouds = c.empty() ? 3 : !_wcsicmp(c.c_str(), L"volumetric") ? 1 : !_wcsicmp(c.c_str(), L"off") ? 2 : 0;
+            s.haze = !_wcsicmp(h.c_str(), L"volumetric") ? 1 : 0;
+        }
+        // [runtime] renderer: d3d11 = Direct3D 11 inside the game; vulkan = Vulkan in the render
+        // helper; d3d11-helper = Direct3D 11 in the render helper (for comparing the two ways).
+        std::wstring renderer = g_rt.ini.GetStr(L"runtime", L"renderer", L"d3d11");
+        const wchar_t* inHelper = _wcsicmp(renderer.c_str(), L"vulkan") == 0 ? L"vulkan" : _wcsicmp(renderer.c_str(), L"d3d11-helper") == 0 ? L"d3d11" : nullptr;
+        gfx::Backend* be = nullptr;
+        if (inHelper) {
+            be = gfx::CreateRemoteBackend(inHelper);
+            if (!be->Init(g_display.hwnd, s)) {
+                LOGE("display: the render helper could not be used; the Direct3D 11 renderer inside the game takes over");
+                delete be;
+                be = nullptr;
+            }
+        }
+        if (!be) {
+            be = gfx::CreateD3D11Backend();
+            if (!be->Init(g_display.hwnd, s)) {
+                delete be;
+                return false;
+            }
+        }
+        // [debug] record: every call to the renderer also goes to this file (see render_stream.h)
+        std::wstring record = g_rt.ini.GetStr(L"debug", L"record", L"");
+        if (!record.empty()) be = gfx::CreateRecordingBackend(be, record.c_str(), g_rt.ini.GetInt(L"debug", L"record_frames", 0), g_display.hwnd, s);
         g_display.backend = be;
         LOGI("display: %s backend started (msaa=%d anisotropy=%d mipmaps=%d vsync=%d)", be->Name(), s.msaa, s.anisotropy, (int)s.mipmaps, (int)s.vsync);
         LOGI("display: picture options: supersampling=%.2f smooth_textures=%d deband=%d sharpen=%.2f brightness=%.2f contrast=%.2f saturation=%.2f glow=%.2f ambient_occlusion=%.2f",
              s.supersample, (int)s.smoothTextures, (int)s.deband, s.sharpen, s.brightness, s.contrast, s.saturation, s.bloom, s.ambientOcclusion);
+        if (s.lighting) {
+            static const char* const kLevels[4] = {"low", "medium", "high", "ultra"};
+            LOGI("display: lighting=raytraced asked for, quality %s (rays per pixel %d, toward the sun %d, into the sky %d: 0 or -1 = as the quality says; exposure %.2f)",
+                 kLevels[s.lightingQuality & 3], s.lightingRays, s.shadowRays, s.skyRays, s.exposure);
+            LOGI("display: clouds %s, haze %s", s.clouds == 1 ? "volumetric" : s.clouds == 2 ? "off" : s.clouds == 3 ? "as the game's own option says, and then volumetric" : "the game's own",
+                 s.haze ? "volumetric" : "the game's own");
+        }
     }
     if (!g_display.backend->SetFrameSize(frameW, frameH)) return false;
     return AllocOverlay(frameW, frameH);
@@ -344,6 +392,7 @@ void PresentFrame() {
     if (TakeCaptureRequest(cap)) {
         std::vector<uint32_t> px;
         int w = 0, h = 0;
+        be->Label(Narrow(cap).c_str());
         bool ok = be->ReadFrame(px, w, h);
         std::wstring path = CapturePath(cap);
         if (ok) ok = SavePngBGRA(path.c_str(), w, h, px.data(), w * 4, g_rt.ini.GetInt(L"debug", L"capture_max", 1600));
@@ -351,6 +400,8 @@ void PresentFrame() {
     }
 
     gfx::PresentRect r = be->Present();
+    scene::ProbeFrame();
+    scene::CaptureFrame();
     if (g_place.boxed) {
         // the mouse is over the picture's rectangle, not over the whole frame
         int x = r.x + (int)std::lround(g_place.rect.x * r.w), y = r.y + (int)std::lround(g_place.rect.y * r.h);

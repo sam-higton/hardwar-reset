@@ -224,13 +224,13 @@ Page PlayPage() {
                                      L"dinput8.dll and dplayx.dll in the game folder are from another version of Hardwar Reset than this program. They work best as a matching set."));
             if (g_m.canInstall)
                 page.rows.push_back(Button(L"Replace them with this program's version", install,
-                                           L"Copies dinput8.dll and dplayx.dll from this program's folder into the game folder, over the other version. Your settings are kept.", L"update"));
+                                           L"Copies dinput8.dll, dplayx.dll and the render helper from this program's folder into the game folder, over the other version. Your settings are kept.", L"update"));
         } else {
             page.rows.push_back(Info(L"Hardwar Reset files", L"not in this folder", 3,
                                      L"dinput8.dll and dplayx.dll from Hardwar Reset have to be in the game folder: they are what gives the game its renderer and controller support. Without them the game starts as it always did."));
             if (g_m.canInstall)
                 page.rows.push_back(Button(L"Put them in the game folder", install,
-                                           L"Copies dinput8.dll and dplayx.dll from this program's folder into the game folder. Nothing that came with the game is replaced; a file of the same name from anything else stops the copy.", L"install"));
+                                           L"Copies dinput8.dll, dplayx.dll and the render helper (HardwarResetRender.exe) from this program's folder into the game folder. Nothing that came with the game is replaced; a file of the same name from anything else stops the copy.", L"install"));
         }
         if (g_m.pathsMatch && !g_m.pathsOk)
             page.rows.push_back(Info(L"Game data", L"the DATA folder is missing", 3, L"This folder has HardwarW.exe but not the game's DATA folder beside it, so the game cannot start from here. Choose the folder of a complete install."));
@@ -362,13 +362,76 @@ Page GraphicsPage() {
     Page page;
     page.title = L"Graphics";
     page.rows.push_back(Header(L"Renderer"));
-    page.rows.push_back(Choice(L"Renderer", {L"Direct3D 11  (Hardwar Reset)", L"Windows' own DirectDraw  (fallback)"},
-                               [] { return _wcsicmp(g_m.ini.GetStr(L"runtime", L"renderer", L"d3d11").c_str(), L"system") == 0 ? 1 : 0; },
+    page.rows.push_back(Choice(L"Renderer", {L"Direct3D 11  (Hardwar Reset)", L"Vulkan in the render helper  (new)", L"Direct3D 11 in the render helper  (trial)", L"Windows' own DirectDraw  (fallback)"},
+                               [] {
+                                   std::wstring r = g_m.ini.GetStr(L"runtime", L"renderer", L"d3d11");
+                                   if (_wcsicmp(r.c_str(), L"system") == 0) return 3;
+                                   if (_wcsicmp(r.c_str(), L"d3d11-helper") == 0) return 2;
+                                   return _wcsicmp(r.c_str(), L"vulkan") == 0 ? 1 : 0;
+                               },
                                [](int i) {
-                                   g_m.ini.SetStr(L"runtime", L"renderer", i ? L"system" : L"d3d11");
+                                   g_m.ini.SetStr(L"runtime", L"renderer", i == 3 ? L"system" : i == 2 ? L"d3d11-helper" : i == 1 ? L"vulkan" : L"d3d11");
+                                   if (i != 1) g_m.ini.SetStr(L"graphics", L"lighting", L"classic");   // only the Vulkan renderer traces rays
                                    ApplyDisplay();
                                },
-                               L"The fallback runs the game through Windows' built-in DirectDraw, as before the runtime was installed. The display and graphics options here do not apply to it."));
+                               L"The first three draw the same picture. The render helper is a 64-bit program outside the game; ray traced lighting lives there. If it or Vulkan cannot start, or stops, the first choice takes over. The last is Windows' own DirectDraw, which ignores the options here."));
+    page.rows.push_back(Choice(L"Lighting", {L"Classic  (the game's own)", L"Ray traced  (new)"},
+                               [] { return _wcsicmp(g_m.ini.GetStr(L"graphics", L"lighting", L"classic").c_str(), L"raytraced") == 0 ? 1 : 0; },
+                               [](int i) {
+                                   g_m.ini.SetStr(L"graphics", L"lighting", i == 1 ? L"raytraced" : L"classic");
+                                   if (i == 1) g_m.ini.SetStr(L"runtime", L"renderer", L"vulkan");
+                                   ApplyDisplay();
+                               },
+                               L"Ray traced lights the world anew: a sun that crosses the sky with the game's clock, light from the sky, lamps and signs that light what is around them, and real shadows. It switches the renderer to Vulkan and needs a graphics card that can trace rays; on any other the lighting stays the game's own."));
+    {
+        // whether this computer can do it, as the render helper finds it
+        const GraphicsAnswered& g = GraphicsAnswer();
+        std::wstring why = g.why;
+        if (!why.empty()) why[0] = (wchar_t)towupper(why[0]);
+        if (g.state == 3) {
+            page.rows.push_back(Info(L"Ray tracing", L"the render helper is missing", 2,
+                                     L"HardwarResetRender.exe is neither beside this program nor in the game folder. Without it the Vulkan renderer and ray traced lighting cannot be used, and the game is drawn with Direct3D 11."));
+        } else if (g.state != 2) {
+            page.rows.push_back(Info(L"Ray tracing", L"could not be checked", 0,
+                                     L"The render helper did not say whether this computer can trace rays. Where it cannot, the lighting, clouds and haze stay the game's own."));
+        } else if (!g.vulkan) {
+            const std::wstring help = why + L". With the Vulkan renderer chosen the game is drawn with Direct3D 11 instead, and the lighting, clouds and haze stay the game's own.";
+            page.rows.push_back(Info(L"Ray tracing", L"not on this computer", 2, help.c_str()));
+        } else if (!g.rays) {
+            const std::wstring help = g.card + L": " + g.why + L". The Vulkan renderer works here, but ray traced lighting, volumetric clouds and lit haze need a graphics card that can trace rays: they stay the game's own.";
+            page.rows.push_back(Info(L"Ray tracing", L"not with this graphics card", 2, help.c_str()));
+        } else {
+            const std::wstring help = g.card + L" can trace rays: ray traced lighting, volumetric clouds and lit haze can be used on this computer.";
+            page.rows.push_back(Info(L"Ray tracing", L"ready  (" + g.card + L")", 1, help.c_str()));
+        }
+    }
+    page.rows.push_back(Choice(L"Lighting quality", {L"Low", L"Medium", L"High", L"Ultra"},
+                               [] {
+                                   const std::wstring q = g_m.ini.GetStr(L"graphics", L"lighting_quality", L"high");
+                                   return !_wcsicmp(q.c_str(), L"low") ? 0 : !_wcsicmp(q.c_str(), L"medium") ? 1 : !_wcsicmp(q.c_str(), L"ultra") ? 3 : 2;
+                               },
+                               [](int i) {
+                                   static const wchar_t* const kLevels[4] = {L"low", L"medium", L"high", L"ultra"};
+                                   g_m.ini.SetStr(L"graphics", L"lighting_quality", kLevels[std::clamp(i, 0, 3)]);
+                               },
+                               L"For ray traced lighting. Low: direct light and its shadows. Medium adds light bounced off other surfaces, and reflections, traced at half resolution; High traces them at full resolution; Ultra uses more rays for everything."));
+    page.rows.push_back(Choice(L"Clouds", {L"Off", L"The game's own  (flat layers)", L"Volumetric  (new)"},
+                               [] {
+                                   // (settings from before this choice say nothing: then the game's own option, and volumetric where it is on)
+                                   const std::wstring c = g_m.ini.GetStr(L"graphics", L"clouds", L"");
+                                   if (c.empty()) return gamereg::GetIntOr(L"Clouds", 0) ? 2 : 0;
+                                   return !_wcsicmp(c.c_str(), L"off") ? 0 : !_wcsicmp(c.c_str(), L"volumetric") ? 2 : 1;
+                               },
+                               [](int i) {
+                                   static const wchar_t* const kClouds[3] = {L"off", L"game", L"volumetric"};
+                                   g_m.ini.SetStr(L"graphics", L"clouds", kClouds[std::clamp(i, 0, 2)]);
+                                   gamereg::SetInt(L"Clouds", i == 0 ? 0 : 1);   // the game's own option, kept in step
+                               },
+                               L"Volumetric turns the game's flat cloud layer into clouds with depth: lit by the sun, drifting as the game's layer drifts, with their shadows on the ground. It needs ray traced lighting; without it the game's own layers are drawn."));
+    page.rows.push_back(Choice(L"Haze", {L"The game's own", L"Lit  (new)"},
+                               [] { return _wcsicmp(g_m.ini.GetStr(L"graphics", L"haze", L"volumetric").c_str(), L"volumetric") == 0 ? 1 : 0; },
+                               [](int i) { g_m.ini.SetStr(L"graphics", L"haze", i == 1 ? L"volumetric" : L"game"); },
+                               L"Lit: the haze catches light. A glow in the air round lamps, brighter air toward the sun, darker air in the shadow of crater walls and clouds. It needs ray traced lighting; without it the haze is the game's own."));
     page.rows.push_back(IniPick(L"Anti-aliasing", L"graphics", L"msaa", 1, {1, 2, 4, 8}, {L"Off", L"2\u00D7", L"4\u00D7", L"8\u00D7"},
                                 L"Smooths the edges of buildings and craft."));
     page.rows.push_back(IniPick(L"Texture filtering", L"graphics", L"anisotropy", 1, {1, 2, 4, 8, 16},
@@ -404,7 +467,6 @@ Page GraphicsPage() {
 
     page.rows.push_back(Header(L"Game detail"));
     page.rows.push_back(RegPick(L"Fog depth", L"Foglevel", 1, {L"Far", L"Near"}, L"How far you can see before the crater's haze closes in."));
-    page.rows.push_back(RegToggle(L"Clouds", L"Clouds", 0, L"The game's cloud layer."));
     page.rows.push_back(RegToggle(L"Lens flare", L"LensFlare", 1, L"Flare around bright lights."));
     page.rows.push_back(RegToggle(L"Embossed texture detail", L"Emboss", 0, L"The game's extra surface detail on textures."));
     page.rows.push_back(RegToggle(L"New explosions", L"NewExplosions", 0, L"The later style of explosion effects instead of the original ones."));

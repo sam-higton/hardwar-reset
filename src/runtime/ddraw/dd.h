@@ -136,6 +136,7 @@ private:
     DDCOLORKEY srcKey_ = {};
     bool hasSrcKey_ = false;
     gfx::TextureId gpuTex_ = 0;
+    unsigned gpuGeneration_ = 0;     // the backend's Generation() when gpuTex_ was created
     bool dirty_ = true;
     DWORD uniqueness_ = 1;
     std::vector<uint32_t> convert_;   // scratch for uploads

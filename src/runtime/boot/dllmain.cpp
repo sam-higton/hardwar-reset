@@ -14,6 +14,7 @@
 #include "boot/crash.h"
 #include "boot/iat.h"
 #include "patches/patches.h"
+#include "scene/scene.h"
 
 namespace hw {
 
@@ -216,9 +217,11 @@ static void OnAttach(HMODULE self) {
     std::wstring renderer = g_rt.ini.GetStr(L"runtime", L"renderer", L"d3d11");
     g_rt.ownRenderer = g_rt.knownBuild && _wcsicmp(renderer.c_str(), L"system") != 0;
     g_rt.trace = !g_rt.ownRenderer && g_rt.ini.GetBool(L"debug", L"trace", false);
-    LOGI("renderer=%s trace=%d", g_rt.ownRenderer ? "d3d11" : "system", (int)g_rt.trace);
+    LOGI("renderer=%s trace=%d", g_rt.ownRenderer ? Narrow(renderer).c_str() : "system", (int)g_rt.trace);
     crash::Install();
     patches::Apply();
+    scene::ProbeApply();
+    scene::CaptureApply();
 
     if (g_rt.ownRenderer && g_rt.ini.GetBool(L"display", L"dpi_aware", true)) {
         // use real pixels: must happen before the game creates its window

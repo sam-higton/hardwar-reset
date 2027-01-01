@@ -142,7 +142,7 @@ Surface::Surface(SurfKind kind, const DDSURFACEDESC2& desc) : kind_(kind), desc_
 
 Surface::~Surface() {
     if (g_display.frame == this) g_display.frame = nullptr;
-    if (gpuTex_ && g_display.backend) g_display.backend->DestroyTexture(gpuTex_);
+    if (gpuTex_ && g_display.backend && gpuGeneration_ == g_display.backend->Generation()) g_display.backend->DestroyTexture(gpuTex_);
     if (back_) back_->Release();
     if (depth_) depth_->Release();
     if (clipper_) clipper_->Release();
@@ -496,8 +496,10 @@ gfx::TextureId Surface::GpuTexture() {
     if (!be) return 0;
     if (pixels_.empty()) AllocPixels();
     int w = (int)desc_.dwWidth, h = (int)desc_.dwHeight;
+    if (gpuTex_ && gpuGeneration_ != be->Generation()) gpuTex_ = 0;   // the renderer was replaced: its textures went with it
     if (!gpuTex_) {
         gpuTex_ = be->CreateTexture(w, h);
+        gpuGeneration_ = be->Generation();
         dirty_ = true;
     }
     if (dirty_ && gpuTex_) {

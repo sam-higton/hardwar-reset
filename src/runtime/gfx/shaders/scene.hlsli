@@ -25,4 +25,8 @@ struct VSOut {
     nointerpolation float4 diffuseFlat : COLOR2;
     nointerpolation float4 specularFlat : COLOR3;
     float2 uv : TEXCOORD0;
+#if defined(HWRT_VULKAN) && defined(HWRT_VERTEX_SHADER)
+    // Vulkan leaves the size of a point undefined unless the vertex shader gives one
+    [[vk::builtin("PointSize")]] float pointSize : PSIZE;
+#endif
 };

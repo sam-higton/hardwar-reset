@@ -4,7 +4,8 @@ namespace hw {
 
 enum LogLevel { LOG_OFF = 0, LOG_ERROR = 1, LOG_INFO = 2, LOG_DEBUG = 3, LOG_TRACE = 4 };
 
-void LogInit(const wchar_t* path, int level);
+void LogInit(const wchar_t* path, int level);   // path may be null: no file
+void LogToConsole(bool on);                    // every line also goes to stderr
 int  LogLevelNow();
 void Logf(int level, const char* fmt, ...);
 void LogFlush();

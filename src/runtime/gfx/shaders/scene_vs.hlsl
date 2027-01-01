@@ -1,6 +1,7 @@
 // The game transforms and lights everything itself and hands over screen-space vertices
 // (x, y in pixels, z in 0..1, rhw = 1/w). This shader only turns them back into clip space so
 // that the rasteriser interpolates colours and texture coordinates perspective-correctly.
+#define HWRT_VERTEX_SHADER 1
 #include "scene.hlsli"
 
 struct VSIn {
@@ -22,5 +23,8 @@ VSOut main(VSIn i) {
     o.diffuseFlat = i.diffuse;
     o.specularFlat = i.specular;
     o.uv = i.uv;
+#ifdef HWRT_VULKAN
+    o.pointSize = 1.0;
+#endif
     return o;
 }

@@ -5,6 +5,10 @@
 // only use this interface. The implementation is Direct3D 11 (d3d11_backend.cpp); another API
 // (for example Vulkan) can be added by implementing the same interface.
 //
+// The renderer need not be inside the game: remote_backend.cpp implements this interface by
+// sending every call to the render helper, a 64-bit program that holds the real backend (see
+// render_stream.h). record_backend.cpp writes the calls to a file on their way to any backend.
+//
 // Model: one "frame" that persists between presents. The game addresses it in its own resolution
 // (vertex positions, clear rectangles, the overlay); the backend may keep it at a higher one (the
 // size it is shown at), so 3D is drawn at the window's real resolution whatever the game's is.
@@ -23,10 +27,13 @@
 // shows), which the game draws after that screen's 2D: it is finished on its own rectangle only,
 // so the 2D already in the frame stays.
 #include <windows.h>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace hw::gfx {
+
+class RayScene;               // gfx/ray_scene.h
 
 typedef uint32_t TextureId;   // 0 = none
 
@@ -89,7 +96,34 @@ struct Settings {
     float fov = 1.0f;                // the factor its view scale is divided by
     bool widescreenFix = true;       // its horizontal view scale is corrected for the frame's shape
     int pictureView = 0;             // [debug] picture_view: 1 = the occlusion alone, 2 = the glow alone, in place of the 3D view
+
+    // Lighting. Ray traced needs the render helper's Vulkan renderer, a graphics card with ray
+    // tracing and the scene read out of the game (src/runtime/scene); without any of these the
+    // picture is the game's own. (Added at the end: recordings made before these existed still play.)
+    int lighting = 0;                // 0 = the game's own shading; 1 = ray traced: the renderer lights the scene itself
+    int lightingView = 0;            // [debug] lighting_view: one step of the ray-traced picture alone (gfx::RayShow)
+    int lightingRays = 0;            // rays through each pixel of the ray-traced picture: 1, 2 or 4 (smoother edges); 0 = as the quality level says
+    int shadowRays = -1;             // rays per pixel toward the sun (0 = no shadows, 1 = hard edged); -1 = as the quality level says
+    int skyRays = -1;                // rays per pixel into the sky (0 = the sky's light reaches everywhere); -1 = as the quality level says
+    float exposure = 0.0f;           // 0 = follows how bright the view is; else a fixed factor
+    // (Added later again: recordings from before these still play, at the quality level "high".)
+    int lightingQuality = 2;         // 0 low: light that arrives directly only; 1 medium, 2 high, 3 ultra: bounced light and reflections too
+    // For looking into it (replays' --opt): each -1 = as the quality level says.
+    int bounceRays = -1;             // rays per pixel for light that arrives by way of another surface (0 = none)
+    int mirrorRays = -1;             // for reflections (0 = none)
+    int bounceDivide = -1;           // their picture is this many times smaller each way than the screen's
+    int smoothPasses = -1;           // how often it is smoothed across
+    // The air of the ray-traced picture. (Added later again: recordings from before these play
+    // with the game's own clouds and haze.)
+    int clouds = 0;                  // 0 = the game's own flat layers; 1 = a volume in their place; 2 = none; 3 = as the game's own option says, a volume where it has them on
+    int haze = 0;                    // 0 = the game's own, by distance; 1 = that, and air that catches the sun's and the lamps' light
+    int cloudSteps = -1;             // samples through the clouds along each pixel's ray; -1 = as the quality level says
+    int hazeSteps = -1;              // and through the air up to what the pixel shows
+    float viewPitch = 0.0f;          // for looking at the sky in a replay (--opt view_pitch): the ray-traced picture's eye tilted up by this many degrees; what the game draws itself stays where it was
 };
+const size_t kSettingsBytesBeforeLighting = offsetof(Settings, lighting);   // what a recording from before the lighting settings holds
+const size_t kSettingsBytesBeforeQuality = offsetof(Settings, lightingQuality);   // and one from before the quality levels
+const size_t kSettingsBytesBeforeAir = offsetof(Settings, clouds);   // and one from before volumetric clouds and haze
 
 // Where the frame ends up inside the window's client area (after aspect-preserving scaling).
 struct PresentRect {
@@ -142,10 +176,38 @@ public:
     virtual bool ReadFrame(std::vector<uint32_t>& bgra, int& width, int& height) = 0;
 
     virtual const char* Name() const = 0;
+
+    // The name of the capture about to be read with ReadFrame. Only a recording keeps it.
+    virtual void Label(const char* text) { (void)text; }
+
+    // Something about the scene the triangles come from (gfx/scene_records.h): models, where
+    // they stand, the camera, which triangles belong to which model. Sent in the order things
+    // happen, between the draws. A renderer that only shows the game's own triangles ignores it.
+    virtual void Scene(uint16_t kind, const void* data, uint32_t bytes) {
+        (void)kind;
+        (void)data;
+        (void)bytes;
+    }
+
+    // The way to trace rays through the captured scene, where this renderer can (gfx/ray_scene.h).
+    virtual RayScene* Rays() { return nullptr; }
+
+    // Changes when the renderer was replaced while running and every texture handed over so far
+    // is gone: whoever holds texture ids then forgets them (without DestroyTexture) and creates
+    // and fills its textures again.
+    virtual unsigned Generation() const { return 0; }
 };
 
 const uint32_t kOverlayUntouched = 0xFF000000u;   // value the overlay buffer is filled with; the game writes top byte 00
 
 Backend* CreateD3D11Backend();
+
+// In the game only. The backend named ("d3d11" or "vulkan") runs in the render helper; Init
+// starts it and is false when it cannot be had.
+Backend* CreateRemoteBackend(const wchar_t* helperBackend);
+// In the game only. Writes every call to `file` (at most `maxFrames` frames of them, 0 = all)
+// and passes it on to `inner`, which it owns and which has been started with Init for this
+// window and these settings.
+Backend* CreateRecordingBackend(Backend* inner, const wchar_t* file, int maxFrames, HWND window, const Settings& settings);
 
 }  // namespace hw::gfx

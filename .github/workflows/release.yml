@@ -1,7 +1,7 @@
 # Builds Hardwar Reset on every push to main and publishes the result as a GitHub release.
 #
 # The release is tagged v<version>-build.<run number>, where the version is the one in
-# CMakeLists.txt, and carries one zip: the three programs, the README and the licence.
+# CMakeLists.txt, and carries one zip: the programs, the README and the licence.
 # The settings file is deliberately not in the zip, so unzipping over an earlier version
 # keeps the player's settings.
 name: Build and release
@@ -24,10 +24,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # build.ps1 finds Visual Studio's x86 tools, CMake and Ninja itself; output goes to .\dist
+      # The render helper's Vulkan shaders are compiled by Microsoft's DirectX Shader Compiler: the
+      # build from its own releases, since the dxc.exe in the Windows SDK cannot write SPIR-V. One
+      # release is named here and its checksum checked, so the compiler cannot change unnoticed.
+      - name: Fetch the shader compiler for Vulkan
+        shell: powershell
+        run: |
+          $url = 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip'
+          $sha = 'c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113'
+          $zip = Join-Path $env:RUNNER_TEMP 'dxc.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          if ($got -ne $sha) { throw "the shader compiler download has the checksum $got, not $sha" }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'dxc'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpacked -Force
+          New-Item -ItemType Directory -Force local\tools\dxc | Out-Null
+          Copy-Item (Join-Path $unpacked 'bin\x64\*') local\tools\dxc -Force
+          if (-not (Test-Path local\tools\dxc\dxc.exe)) { throw 'no dxc.exe in the shader compiler download' }
+
+      # build.ps1 finds Visual Studio's tools, CMake and Ninja itself; output goes to .\dist.
+      # -RequireVulkan: a release without the Vulkan renderer is a failed build, not a quiet one.
       - name: Build
         shell: powershell
-        run: .\build.ps1
+        run: .\build.ps1 -RequireVulkan
 
       - name: Package and release
         shell: powershell
@@ -42,7 +61,7 @@ jobs:
           $zip = "HardwarReset-$name.zip"
 
           New-Item -ItemType Directory -Force package | Out-Null
-          foreach ($f in 'HardwarReset.exe', 'dinput8.dll', 'dplayx.dll') {
+          foreach ($f in 'HardwarReset.exe', 'HardwarResetRender.exe', 'dinput8.dll', 'dplayx.dll') {
             if (-not (Test-Path "dist\$f")) { throw "the build did not produce $f" }
             Copy-Item "dist\$f" package
           }

@@ -10,6 +10,7 @@
 
 #include "ddraw/dd.h"
 #include "runtime.h"
+#include "scene/scene.h"
 
 namespace hw::dd {
 
@@ -523,6 +524,7 @@ HRESULT Device::Emit(D3DPRIMITIVETYPE type, DWORD fvf, const void* verts, DWORD 
 
     if (dirty_ || (tex_[0] && tex_[0]->Dirty())) BuildState();
     state_.topology = (uint8_t)topo;
+    scene::CaptureBeforeDraw();
     be->Draw(state_, scratch_.data(), (int)scratch_.size());
     return D3D_OK;
 }
