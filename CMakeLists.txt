@@ -49,7 +49,7 @@ function(hwrt_shader name profile)
     add_custom_command(
         OUTPUT ${HWRT_SHADER_OUT}/${name}.h
         COMMAND ${HWRT_FXC} /nologo /T ${profile} /E main /O3 /Vn g_${name} /Fh ${HWRT_SHADER_OUT}/${name}.h ${HWRT_SHADER_DIR}/${name}.hlsl
-        DEPENDS ${HWRT_SHADER_DIR}/${name}.hlsl ${HWRT_SHADER_DIR}/scene.hlsli
+        DEPENDS ${HWRT_SHADER_DIR}/${name}.hlsl ${HWRT_SHADER_DIR}/scene.hlsli ${HWRT_SHADER_DIR}/post.hlsli ${HWRT_SHADER_DIR}/lin_ps.hlsl
         COMMENT "Compiling shader ${name}"
         VERBATIM)
     set(HWRT_SHADER_HEADERS ${HWRT_SHADER_HEADERS} ${HWRT_SHADER_OUT}/${name}.h PARENT_SCOPE)
@@ -60,6 +60,13 @@ hwrt_shader(quad_vs vs_4_0)
 hwrt_shader(overlay_ps ps_4_0)
 hwrt_shader(overlay_scaled_ps ps_4_0)
 hwrt_shader(present_ps ps_4_0)
+hwrt_shader(prep_ps ps_4_0)
+hwrt_shader(lin_ps ps_4_0)
+hwrt_shader(lin_ms_ps ps_4_1)   # reads a multisampled depth buffer, which takes Direct3D 10.1 hardware
+hwrt_shader(ao_ps ps_4_0)
+hwrt_shader(ao_blur_ps ps_4_0)
+hwrt_shader(bloom_ps ps_4_0)
+hwrt_shader(final_ps ps_4_0)
 
 # ---- runtime: dinput8.dll ----------------------------------------------------
 # One DLL holds everything. The game imports DINPUT8.dll, so it is loaded before WinMain;

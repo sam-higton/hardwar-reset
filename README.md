@@ -89,7 +89,8 @@ kept in the registry under `HKCU\Software\Hardwar Reset`.
   while the game runs and comes back when it ends. The game folder and its checks are here too.
 - **Display**: screen, borderless or window, picture shape, game resolution, V-sync, field of
   view, the shape of menu screens, the view in hangars, HUD sharpness.
-- **Graphics**: renderer, anti-aliasing, texture filtering, and the game's own detail options.
+- **Graphics**: renderer, anti-aliasing, texture filtering, the picture enhancements (below),
+  and the game's own detail options.
 - **Audio**: the game's sound and music options.
 - **Controller** and **Buttons**: layout, feel, and what every button does in both layers. The
   picture at the top of the Controller page is a live test of the connected controller and a
@@ -110,6 +111,30 @@ The game's own settings go to the registry key the original manager uses
 The game lays out its HUD and text for the "game resolution" and cannot go wider than 2048. The
 3D view is drawn at the full resolution of the screen or window regardless, and the HUD is
 enlarged to match. So this setting is really the HUD size: a lower resolution gives a larger HUD.
+
+### Picture enhancements
+
+On the Graphics page, all off until you switch them on. They work on what the game draws, not
+on its files, and on the 3D view only: the HUD and the menus are laid over the result untouched.
+With all of them off the frame is drawn exactly as it is without them.
+
+- **Supersampling** (1.5× or 2×): the 3D view is drawn larger than it is shown and scaled down.
+  Steadies fine detail, distant textures and thin lines such as cables. It multiplies the work
+  for the graphics card: 2× is four times the pixels.
+- **Smooth texture enlargement**: textures seen close up are enlarged along smooth curves
+  (bicubic) instead of straight blends, so they look less blocky.
+- **Debanding**: takes the visible steps out of gradual colour changes such as the sky and the
+  haze. The view is drawn in finer colour steps, smoothed where it is nearly flat, and finished
+  with a grain of noise too fine to see.
+- **Sharpening**: brings out detail without putting halos around edges that are already hard.
+- **Glow**: a soft glow around lights, shots, flames and explosions. What glows is what is
+  clearly brighter than the sky, so by day only the brightest things do and at night every lamp.
+  It is laid over like light, so a lamp keeps its shape inside its halo however strong the glow.
+- **Ambient occlusion**: soft shading where surfaces meet and in crevices, worked out from the
+  depth of the picture. It fades out with distance, into the haze.
+- **Brightness**, **Contrast**, **Colour**: 100% is as the game draws it.
+
+The same settings are in `hardwar-reset.ini` under `[graphics]`.
 
 ## Controller
 
@@ -187,11 +212,14 @@ choosing an entry reports it exactly as a click would.
 - List screens (messages) always offer fifteen rows to the highlight, as they do to the mouse,
   whether or not every row has something in it.
 - Multiplayer needs the Windows feature DirectPlay (Legacy Components) and is otherwise untouched.
+- Ambient occlusion shades what is behind a see-through thing (smoke, a shot, a light's flare)
+  as if that thing were not there, since the game draws those without depth.
 
 ## Building
 
 Needs the Visual Studio 2022 Build Tools (C++ x86 tools, CMake, Ninja) and a Windows 10/11 SDK.
-`build.ps1` finds them; output goes to `dist\`.
+`build.ps1` finds them; output goes to `dist\`. `build.ps1 -Test` builds into `local\build` and
+`local\dist` instead, for test runs while a launcher from `build\` or `dist\` is open.
 
     src/common/     settings, logging, PNG writer, the controller layouts
     src/runtime/    dinput8.dll
@@ -211,9 +239,25 @@ as a release tagged `v<version>-build.<run number>`; the version is the one in `
 Testing without hands on the game: `tools/run-game.ps1` starts it with a script of timed input
 (`[debug] script`, commands in `src/runtime/input/script.cpp`, including a scripted controller
 and frame captures); `HardwarReset.exe --shot <file.png> [page]` draws a launcher page into a
-picture. Test runs use their own settings file (`local\test\hardwar-reset.ini`, named to the
-runtime and the launcher through the `HARDWAR_RESET_TEST_INI` environment variable) and put the
-game's registry settings back afterwards, so the player's settings are never touched.
+picture; `tools/launcher-test.ps1` presses keys and clicks in the launcher's real window, can
+start the game from it, and has the launcher save a picture of itself. Test runs stay out of the
+way of whoever is using the computer:
+
+- they run on a Windows desktop of their own that is never shown (`-Hidden 0` to watch one), so
+  no window appears and they take neither keyboard nor mouse. A launcher test works while the
+  real launcher is open;
+- they are silent: the game's sound system is not started (`[debug] mute`; `-Mute 0` to hear a
+  game run);
+- they use a settings file of their own in `local\test`, named to the runtime and the launcher
+  through the `HARDWAR_RESET_TEST_INI` environment variable, and with `[testreg] enabled=1` that
+  file also stands in for the registry: the game's settings are read from and written to its
+  `[testreg]` (numbers) and `[testreg.text]` (folders) sections, by the launcher and, for the
+  game, by the runtime, which answers the game's registry reads and swallows its writes. The
+  registry is not touched at all;
+- a game test starts a copy of the game's program in `local\testgame` with the runtime from
+  `dist` (or `-Runtime`), so the installed runtime in the game folder is neither needed nor
+  replaced. A game started by a launcher test is the installed one, and keeps its saved worlds
+  in `local\saves`.
 
 ## Licence
 

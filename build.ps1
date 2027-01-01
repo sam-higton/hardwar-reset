@@ -3,6 +3,10 @@
 #   build.ps1 -Install        also copy the files into the game folder
 #   build.ps1 -Uninstall      remove our files from the game folder
 #   build.ps1 -Clean          delete .\build and .\dist first
+#   build.ps1 -Test           build into .\local\build and collect in .\local\dist instead: a build of
+#                             its own for test runs (tools\run-game.ps1 -Runtime, tools\launcher-test.ps1
+#                             -Exe), which works while a launcher from .\build or .\dist is open.
+#                             With -Install it is that build that goes into the game folder.
 # Install and uninstall only ever touch files that carry our own version resource
 # (ProductName "Hardwar Reset", or "Hardwar Runtime" as it was called before); a file of the same
 # name from anywhere else stops the install. Files from before the rename are carried over.
@@ -10,11 +14,13 @@ param(
     [switch]$Install,
     [switch]$Uninstall,
     [switch]$Clean,
+    [switch]$Test,
     [string]$Config = 'Release',
     [string]$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Hardwar'
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$work = if ($Test) { Join-Path $root 'local' } else { $root }   # where build and dist go
 $ours = 'dinput8.dll', 'dplayx.dll', 'HardwarReset.exe'         # binaries we own in the game folder
 $oursData = 'hardwar-reset.ini', 'hardwar-reset.log', 'hardwar-reset-trace.txt'   # created by us, removed on uninstall
 $oldBinaries = 'HardwarLauncher.exe'                            # names from before the rename to Hardwar Reset
@@ -60,14 +66,14 @@ cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
 $cmakeDir = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
 foreach ($d in "$cmakeDir\CMake\bin", "$cmakeDir\Ninja") { if (Test-Path $d) { $env:PATH = "$d;$env:PATH" } }
 
-if ($Clean) { foreach ($d in 'build', 'dist') { $p = Join-Path $root $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } } }
+if ($Clean) { foreach ($d in 'build', 'dist') { $p = Join-Path $work $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } } }
 
 # --- generated sources ----------------------------------------------------------------
 $inc = Join-Path $root 'src\runtime\trace\iface_names.inc'
 if (-not (Test-Path $inc)) { & (Join-Path $root 'tools\gen-iface-names.ps1') | Out-Host }
 
 # --- configure and build --------------------------------------------------------------
-$build = Join-Path $root 'build'
+$build = Join-Path $work 'build'
 if (-not (Test-Path (Join-Path $build 'build.ninja'))) {
     & cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" | Out-Host
     if ($LASTEXITCODE) { throw 'cmake configure failed' }
@@ -76,13 +82,13 @@ if (-not (Test-Path (Join-Path $build 'build.ninja'))) {
 if ($LASTEXITCODE) { throw 'build failed' }
 
 # --- collect ----------------------------------------------------------------------------
-$dist = Join-Path $root 'dist'
+$dist = Join-Path $work 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 foreach ($f in $ours) {
     $src = Join-Path $build $f
     if (Test-Path $src) { Copy-Item $src $dist -Force }
 }
-"dist: " + ((Get-ChildItem $dist | ForEach-Object { '{0} ({1:N0} bytes)' -f $_.Name, $_.Length }) -join ', ')
+"$(if ($Test) { 'local\dist' } else { 'dist' }): " + ((Get-ChildItem $dist | ForEach-Object { '{0} ({1:N0} bytes)' -f $_.Name, $_.Length }) -join ', ')
 
 if ($Install) {
     if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'HardwarW.exe'))) { throw "HardwarW.exe not found in $GameDir" }

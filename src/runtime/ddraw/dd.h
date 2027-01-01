@@ -41,7 +41,9 @@ void PresentFrame();
 // Once per frame, when the game sets up its 3D view: decides whether this frame's picture goes in
 // the menus' rectangle (a menu screen is up over a 3D view, as in a hangar) and tells the
 // renderer. Returns that decision; the view's proportions are then left as the game made them.
-bool SceneInMenuBox();
+// inset: the view is a small one inside the screen (the item a hangar's computer shows), which is
+// part of the menu screen and always goes where that goes.
+bool SceneInMenuBox(bool inset);
 
 // The CPU buffer the game gets when it locks the frame. See display.cpp.
 uint32_t* OverlayPixels();

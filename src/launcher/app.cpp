@@ -994,6 +994,46 @@ void Tick() {
     }
 }
 
+// ---- a picture of the launcher, for tests --------------------------------------------------------
+// Draws the launcher as it is now into a picture file: for that one drawing a bitmap takes the
+// window's place. (A window on a desktop that is not shown cannot be photographed from outside,
+// and tests run on such a desktop.)
+bool DrawToFile(const wchar_t* path, float scale) {
+    UINT w = (UINT)std::lround(kW * scale), h = (UINT)std::lround(kH * scale);
+    IWICImagingFactory* wic = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return false;
+    IWICBitmap* bitmap = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(wic->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap))) {
+        DropTarget();
+        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * scale, 96 * scale);
+        if (SUCCEEDED(g_d2d->CreateWicBitmapRenderTarget(bitmap, props, &g_target))) {
+            g_target->CreateSolidColorBrush(Col(cText), &g_brush);
+            g_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            Draw();
+            DropTarget();   // the window gets a target of its own again when it is next drawn
+            IWICBitmapLock* lock = nullptr;
+            WICRect all = {0, 0, (INT)w, (INT)h};
+            if (SUCCEEDED(bitmap->Lock(&all, WICBitmapLockRead, &lock))) {
+                UINT stride = 0, size = 0;
+                BYTE* pixels = nullptr;
+                lock->GetStride(&stride);
+                lock->GetDataPointer(&size, &pixels);
+                ok = SavePngBGRA(path, (int)w, (int)h, pixels, (int)stride);
+                lock->Release();
+            }
+        }
+        bitmap->Release();
+    }
+    wic->Release();
+    return ok;
+}
+
+// In a test run (one with its own settings file named in the environment) a test asks for such a
+// picture with this message; the file's name comes as a global atom.
+UINT g_shotMessage = 0;
+
 // ---- window -----------------------------------------------------------------------------------
 float ToDip(int px) { return px * 96.0f / g_dpi; }
 
@@ -1068,6 +1108,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostQuitMessage(0);
             return 0;
     }
+    if (g_shotMessage && msg == g_shotMessage) {
+        wchar_t path[MAX_PATH];
+        bool ok = GlobalGetAtomNameW((ATOM)wp, path, MAX_PATH) > 0 && DrawToFile(path, g_dpi / 96.0f);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return ok ? 1 : 0;
+    }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
@@ -1137,18 +1183,6 @@ void PlayGame(const std::wstring& arguments) {
 // "--shot <file.png> [page] [row] [popup]": draws one page into a picture instead of opening the
 // window. Used to check the interface without a person looking at it.
 static int SavePicture(int argc, wchar_t** argv) {
-    const float scale = 1.5f;
-    UINT w = (UINT)(kW * scale), h = (UINT)(kH * scale);
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    IWICImagingFactory* wic = nullptr;
-    IWICBitmap* bitmap = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return 2;
-    if (FAILED(wic->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap))) return 2;
-    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * scale, 96 * scale);
-    if (FAILED(g_d2d->CreateWicBitmapRenderTarget(bitmap, props, &g_target))) return 2;
-    g_target->CreateSolidColorBrush(Col(cText), &g_brush);
-    g_target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     Rebuild();
     GoToPage(argc > 3 ? _wtoi(argv[3]) : 0);
     if (argc > 4) {
@@ -1162,17 +1196,7 @@ static int SavePicture(int argc, wchar_t** argv) {
         g_pad.connected = true;
         g_pad.buttons = (WORD)wcstoul(held, nullptr, 16);
     }
-    Draw();
-    IWICBitmapLock* lock = nullptr;
-    WICRect all = {0, 0, (INT)w, (INT)h};
-    if (FAILED(bitmap->Lock(&all, WICBitmapLockRead, &lock))) return 2;
-    UINT stride = 0, size = 0;
-    BYTE* pixels = nullptr;
-    lock->GetStride(&stride);
-    lock->GetDataPointer(&size, &pixels);
-    bool ok = SavePngBGRA(argv[2], (int)w, (int)h, pixels, (int)stride);
-    lock->Release();
-    return ok ? 0 : 2;
+    return DrawToFile(argv[2], 1.5f) ? 0 : 2;
 }
 
 int Run(HINSTANCE instance) {
@@ -1242,6 +1266,7 @@ int Run(HINSTANCE instance) {
         SetWindowPos(g_hwnd, nullptr, 0, 0, r2.right - r2.left, r2.bottom - r2.top, SWP_NOMOVE | SWP_NOZORDER);
     }
 
+    if (GetEnvironmentVariableW(L"HARDWAR_RESET_TEST_INI", nullptr, 0) > 0) g_shotMessage = RegisterWindowMessageW(L"HardwarResetTestShot");
     Rebuild();
     FocusFirst();
     if (!gameError.empty()) Notify(gameError);

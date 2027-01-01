@@ -70,7 +70,9 @@ void Fill32(uint32_t* p, uint32_t v, size_t n) { __stosd((unsigned long*)p, v, n
 //
 // In a hangar the menu layer lies over a 3D view. [display] docked_view: "full" (default) draws
 // that view over the whole frame, with the menu layer in the rectangle; "box" puts both in the
-// rectangle, which is how the game itself would show them on a 4:3 monitor.
+// rectangle, which is how the game itself would show them on a 4:3 monitor. A small 3D view inside
+// a menu screen (the item a hangar's computer shows) belongs to that screen and is always in the
+// rectangle with it.
 // ---------------------------------------------------------------------------------------------
 struct Placement {
     bool inited = false;
@@ -78,6 +80,7 @@ struct Placement {
     bool boxed = false;          // the last overlay went into the rectangle below
     bool sceneFull = true;       // a 3D view behind a menu fills the frame (docked_view)
     bool sceneBoxed = false;     // this frame's 3D view is drawn into the rectangle too (see SceneInMenuBox)
+    bool besideDirty = false;    // a 3D view that filled the frame has left its picture beside the rectangle
     unsigned sceneFrame = ~0u;   // the frame that was decided for
     gfx::FrameRectF rect;
 } g_place;
@@ -213,7 +216,10 @@ void CompositeOverlay() {
     // which are full-screen pictures: see Placement above.
     gfx::FrameRectF box;
     bool boxed = BoxFor2D(g_ov.w, g_ov.h, box) && (!g_display.sceneThisFrame || g_place.sceneBoxed || MenuLayerUp());
-    if (boxed && !g_place.boxed && !g_display.sceneThisFrame) be->Clear(nullptr, true, 0, false, 0.0f);   // whatever was beside the rectangle
+    if (boxed && !g_display.sceneThisFrame && (!g_place.boxed || g_place.besideDirty)) {
+        be->Clear(nullptr, true, 0, false, 0.0f);   // whatever was beside the rectangle: the HUD, or a hangar's view
+        g_place.besideDirty = false;
+    }
     g_place.boxed = boxed;
     g_place.rect = box;
     be->Overlay(g_ov.pixels, g_ov.pitch, g_ov.rects.data(), (int)g_ov.rects.size(), boxed ? &box : nullptr);
@@ -230,17 +236,18 @@ void CompositeOverlay() {
 
 // ---------------------------------------------------------------------------------------------
 
-// Whether this frame's 3D view goes into the menus' rectangle: only in a hangar, and only when
-// asked for with docked_view=box. Such a frame is then the game's 4:3 picture stretched over its
-// resolution, exactly like the screens without 3D, and is shown the same way.
-bool SceneInMenuBox() {
+// Whether this frame's 3D view goes into the menus' rectangle: only while a menu screen is up, and
+// then for a hangar's view when asked for with docked_view=box, and always for a small view inside
+// the screen. Such a frame is then the game's 4:3 picture stretched over its resolution, exactly
+// like the screens without 3D, and is shown the same way.
+bool SceneInMenuBox(bool inset) {
     gfx::Backend* be = g_display.backend;
     if (!be || !g_rt.knownBuild) return false;
     if (g_place.sceneFrame == g_display.frameNo) return g_place.sceneBoxed;
     g_place.sceneFrame = g_display.frameNo;
     InitPlacement();
     gfx::FrameRectF box;
-    bool ui = MenuLayerUp() && !g_place.sceneFull && BoxFor2D(be->FrameWidth(), be->FrameHeight(), box);
+    bool ui = MenuLayerUp() && (inset || !g_place.sceneFull) && BoxFor2D(be->FrameWidth(), be->FrameHeight(), box);
     if (ui != g_place.sceneBoxed) LOGD("display: 3D view %s", ui ? "goes in the menus' rectangle" : "fills the frame");
     g_place.sceneBoxed = ui;
     be->SetSceneBox(ui ? &box : nullptr);
@@ -272,6 +279,19 @@ bool StartBackend(int frameW, int frameH) {
         s.nativeScale = g_rt.ini.GetBool(L"graphics", L"native_resolution", true);
         s.overlaySharpness = (float)g_rt.ini.GetFloat(L"display", L"hud_sharpness", 1.0);
         s.zBiasUnit = (float)g_rt.ini.GetFloat(L"graphics", L"zbias_unit", s.zBiasUnit);
+        s.supersample = (float)g_rt.ini.GetFloat(L"graphics", L"supersampling", 1.0);
+        s.smoothTextures = g_rt.ini.GetBool(L"graphics", L"smooth_textures", false);
+        s.deband = g_rt.ini.GetBool(L"graphics", L"deband", false);
+        s.sharpen = (float)g_rt.ini.GetFloat(L"graphics", L"sharpen", 0.0);
+        s.brightness = (float)g_rt.ini.GetFloat(L"graphics", L"brightness", 1.0);
+        s.contrast = (float)g_rt.ini.GetFloat(L"graphics", L"contrast", 1.0);
+        s.saturation = (float)g_rt.ini.GetFloat(L"graphics", L"saturation", 1.0);
+        s.bloom = (float)g_rt.ini.GetFloat(L"graphics", L"glow", 0.0);
+        s.ambientOcclusion = (float)g_rt.ini.GetFloat(L"graphics", L"ambient_occlusion", 0.0);
+        s.fov = (float)g_rt.ini.GetFloat(L"display", L"fov", 1.0);
+        if (!(s.fov >= 0.5f && s.fov <= 2.0f)) s.fov = 1.0f;   // as patches.cpp reads it
+        s.widescreenFix = g_rt.ini.GetBool(L"display", L"widescreen_fix", true);
+        s.pictureView = g_rt.ini.GetInt(L"debug", L"picture_view", 0);
         gfx::Backend* be = gfx::CreateD3D11Backend();
         if (!be->Init(g_display.hwnd, s)) {
             delete be;
@@ -279,6 +299,8 @@ bool StartBackend(int frameW, int frameH) {
         }
         g_display.backend = be;
         LOGI("display: %s backend started (msaa=%d anisotropy=%d mipmaps=%d vsync=%d)", be->Name(), s.msaa, s.anisotropy, (int)s.mipmaps, (int)s.vsync);
+        LOGI("display: picture options: supersampling=%.2f smooth_textures=%d deband=%d sharpen=%.2f brightness=%.2f contrast=%.2f saturation=%.2f glow=%.2f ambient_occlusion=%.2f",
+             s.supersample, (int)s.smoothTextures, (int)s.deband, s.sharpen, s.brightness, s.contrast, s.saturation, s.bloom, s.ambientOcclusion);
     }
     if (!g_display.backend->SetFrameSize(frameW, frameH)) return false;
     return AllocOverlay(frameW, frameH);
@@ -338,6 +360,7 @@ void PresentFrame() {
         window::SetFrameMapping(be->FrameWidth(), be->FrameHeight(), r.x, r.y, r.w, r.h);
     }
 
+    if (g_display.sceneThisFrame && !g_place.sceneBoxed) g_place.besideDirty = true;
     g_rt.lastFrameHadScene = g_display.sceneThisFrame ? 1 : 0;
     InterlockedIncrement(&g_rt.framesPresented);
     ++g_stats.frames;

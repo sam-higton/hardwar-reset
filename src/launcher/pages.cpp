@@ -70,6 +70,7 @@ Row Button(const std::wstring& label, std::function<void()> act, const wchar_t* 
 }
 
 std::wstring Percent(float v) { return std::to_wstring((int)std::lround(v * 100)) + L"%"; }
+std::wstring OffOrPercent(float v) { return v < 0.005f ? std::wstring(L"Off") : Percent(v); }
 
 // ---- settings shorthands ----------------------------------------------------------------------
 Row IniToggle(const wchar_t* label, const wchar_t* section, const wchar_t* key, bool def, const wchar_t* help) {
@@ -376,6 +377,30 @@ Page GraphicsPage() {
     page.rows.push_back(IniToggle(L"Mipmaps", L"graphics", L"mipmaps", false, L"Reduces shimmer on distant textures. The original game drew without them."));
     page.rows.push_back(IniToggle(L"Draw at full screen resolution", L"graphics", L"native_resolution", true,
                                   L"On: the 3D view is drawn at the resolution of the screen or window. Off: it is drawn at the game resolution and enlarged."));
+
+    // Off as shipped; each acts on the 3D view only (gfx/d3d11_backend.cpp, FinishScene).
+    page.rows.push_back(Header(L"Picture enhancements"));
+    page.rows.push_back(Choice(L"Supersampling", {L"Off", L"1.5\u00D7", L"2\u00D7"},
+                               [] {
+                                   double v = g_m.ini.GetFloat(L"graphics", L"supersampling", 1.0);
+                                   return v >= 1.75 ? 2 : v >= 1.25 ? 1 : 0;
+                               },
+                               [](int i) { g_m.ini.SetStr(L"graphics", L"supersampling", i == 2 ? L"2" : i == 1 ? L"1.5" : L"1"); },
+                               L"Draws the 3D view larger than it is shown and scales it down, which steadies fine detail, distant textures and thin lines. Costly at high resolutions: 2\u00D7 is four times the pixels."));
+    page.rows.push_back(IniToggle(L"Smooth texture enlargement", L"graphics", L"smooth_textures", false,
+                                  L"Textures seen close up are enlarged along smooth curves, so their pixels blur into each other with fewer blocky and diamond shapes."));
+    page.rows.push_back(IniToggle(L"Debanding", L"graphics", L"deband", false,
+                                  L"Takes the visible steps out of gradual colour changes, such as the sky and the haze."));
+    page.rows.push_back(IniSlider(L"Sharpening", L"graphics", L"sharpen", 0.0f, 0.0f, 1.0f, 0.05f,
+                                  L"Brings out fine detail in the 3D view without putting halos around edges that are already hard.", OffOrPercent));
+    page.rows.push_back(IniSlider(L"Glow", L"graphics", L"glow", 0.0f, 0.0f, 1.0f, 0.05f,
+                                  L"A soft glow around lights, engine flames, weapon fire and other bright things.", OffOrPercent));
+    page.rows.push_back(IniSlider(L"Ambient occlusion", L"graphics", L"ambient_occlusion", 0.0f, 0.0f, 1.0f, 0.05f,
+                                  L"Soft shading where surfaces meet and in crevices, which gives buildings and craft more depth.", OffOrPercent));
+    page.rows.push_back(IniSlider(L"Brightness", L"graphics", L"brightness", 1.0f, 0.5f, 2.0f, 0.05f,
+                                  L"Lifts or lowers the darker parts of the 3D view; black and white stay where they are. 100% is as the game draws it."));
+    page.rows.push_back(IniSlider(L"Contrast", L"graphics", L"contrast", 1.0f, 0.5f, 1.5f, 0.05f, L"The difference between the dark and bright parts of the 3D view. 100% is as the game draws it."));
+    page.rows.push_back(IniSlider(L"Colour", L"graphics", L"saturation", 1.0f, 0.0f, 2.0f, 0.05f, L"How strong the colours of the 3D view are: 0% is grey, 100% is as the game draws it."));
 
     page.rows.push_back(Header(L"Game detail"));
     page.rows.push_back(RegPick(L"Fog depth", L"Foglevel", 1, {L"Far", L"Near"}, L"How far you can see before the crater's haze closes in."));

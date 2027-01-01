@@ -7,6 +7,7 @@ cbuffer DrawCB : register(b0) {
     float alphaRef;        // 0..1
     int colorOp, colorArg1, colorArg2, alphaOp;
     int alphaArg1, alphaArg2, alphaFunc, flags;
+    float4 texSize;        // the texture's width, height, 1 / width, 1 / height
 };
 
 #define FLAG_TEXTURE   1
@@ -15,6 +16,7 @@ cbuffer DrawCB : register(b0) {
 #define FLAG_FLAT      8
 #define FLAG_ALPHATEST 16
 #define FLAG_COLORKEY  32
+#define FLAG_SMOOTHMAG 64
 
 struct VSOut {
     float4 pos : SV_Position;

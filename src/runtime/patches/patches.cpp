@@ -56,8 +56,10 @@ double g_fov = 1.0;
 void __stdcall AdjustViewScale(int* xScale, int* yScale) {
     double x = *xScale, y = *yScale;
     int w = *kResolutionX, h = *kResolutionY;
-    // In a hangar the picture is shown in the menus' own shape, so the game's 4:3 view is right as it is.
-    bool menuBox = dd::SceneInMenuBox();
+    // A view much smaller than the screen is a picture inside a menu screen (a hangar's computer shows its goods so).
+    bool inset = w > 0 && h > 0 && (x / 0.8 < 0.9 * w || y / 1.28 < 0.9 * h);
+    // In the menus' rectangle the picture has the menus' own shape, so the game's 4:3 view is right as it is.
+    bool menuBox = dd::SceneInMenuBox(inset);
     if (g_widescreen && !menuBox && w > 0 && h > 0) x = x * (4.0 * h) / (3.0 * w);
     x /= g_fov;
     y /= g_fov;

@@ -24,6 +24,12 @@ private:
 
 // HKCU\Software\Refinery\hardman\Config, the key the original manager and the game use.
 namespace gamereg {
+// A test run's stand-ins for the registry, so that a test changes nothing of the player's.
+// In the runtime: asked first for every number read here (see dllmain.cpp).
+void SetTestValues(bool (*lookup)(const wchar_t* name, int& out));
+// In the launcher: a settings file whose [testreg] (numbers) and [testreg.text] (texts) sections
+// are read before the registry and take everything written. Empty = the registry itself.
+void SetTestFile(const std::wstring& ini);
 bool GetInt(const wchar_t* name, int& out);
 int GetIntOr(const wchar_t* name, int def);
 bool GetStr(const wchar_t* name, std::wstring& out);

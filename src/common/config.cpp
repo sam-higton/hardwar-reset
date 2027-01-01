@@ -47,7 +47,32 @@ namespace gamereg {
 
 static const wchar_t* kKey = L"Software\\Refinery\\hardman\\Config";
 
+static bool (*s_testValues)(const wchar_t*, int&) = nullptr;
+void SetTestValues(bool (*lookup)(const wchar_t* name, int& out)) { s_testValues = lookup; }
+
+static std::wstring& TestFile() {
+    static std::wstring file;
+    return file;
+}
+void SetTestFile(const std::wstring& ini) { TestFile() = ini; }
+
+// A value of the test file, if this is a test run and the file has it.
+static bool TestText(const wchar_t* section, const wchar_t* name, std::wstring& out) {
+    if (TestFile().empty()) return false;
+    wchar_t buf[1024];
+    GetPrivateProfileStringW(section, name, L"<unset>", buf, 1024, TestFile().c_str());
+    if (wcscmp(buf, L"<unset>") == 0) return false;
+    out = buf;
+    return true;
+}
+
 bool GetInt(const wchar_t* name, int& out) {
+    if (s_testValues && s_testValues(name, out)) return true;
+    std::wstring text;
+    if (TestText(L"testreg", name, text) && !text.empty()) {
+        out = (int)wcstoul(text.c_str(), nullptr, 0);
+        return true;
+    }
     DWORD v = 0, cb = sizeof(v), type = 0;
     if (RegGetValueW(HKEY_CURRENT_USER, kKey, name, RRF_RT_REG_DWORD, &type, &v, &cb) != ERROR_SUCCESS) return false;
     out = (int)v;
@@ -60,6 +85,7 @@ int GetIntOr(const wchar_t* name, int def) {
 }
 
 bool GetStr(const wchar_t* name, std::wstring& out) {
+    if (TestText(L"testreg.text", name, out)) return true;
     wchar_t buf[1024];
     DWORD cb = sizeof(buf);
     if (RegGetValueW(HKEY_CURRENT_USER, kKey, name, RRF_RT_REG_SZ, nullptr, buf, &cb) != ERROR_SUCCESS) return false;
@@ -69,10 +95,12 @@ bool GetStr(const wchar_t* name, std::wstring& out) {
 
 bool SetInt(const wchar_t* name, int value) {
     DWORD v = (DWORD)value;
+    if (!TestFile().empty()) return WritePrivateProfileStringW(L"testreg", name, std::to_wstring(v).c_str(), TestFile().c_str()) != 0;
     return RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_DWORD, &v, sizeof(v)) == ERROR_SUCCESS;
 }
 
 bool SetStr(const wchar_t* name, const std::wstring& value) {
+    if (!TestFile().empty()) return WritePrivateProfileStringW(L"testreg.text", name, value.c_str(), TestFile().c_str()) != 0;
     return RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_SZ, value.c_str(),
                            (DWORD)((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }

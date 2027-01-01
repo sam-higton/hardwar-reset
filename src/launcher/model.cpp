@@ -61,15 +61,44 @@ std::wstring OwnPath() {
 
 bool SameDir(const std::wstring& a, const std::wstring& b) { return _wcsicmp(NoTrailingSlash(a).c_str(), NoTrailingSlash(b).c_str()) == 0; }
 
+// A test run names its own settings file in the environment (HARDWAR_RESET_TEST_INI), and a game
+// started from here inherits that. With "[testreg] enabled=1" in it, the file also stands in for
+// the registry: what the launcher would write there goes to the file instead, and the runtime
+// hands it to the game (dllmain.cpp). A test then changes nothing of the player's.
+std::wstring g_testIni;   // the test run's settings file, if this is one
+bool g_testReg = false;   // ... and it stands in for the registry
+void TestSetup() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    wchar_t path[MAX_PATH];
+    DWORD got = GetEnvironmentVariableW(L"HARDWAR_RESET_TEST_INI", path, MAX_PATH);
+    if (got == 0 || got >= MAX_PATH) return;
+    g_testIni = path;
+    g_testReg = GetPrivateProfileIntW(L"testreg", L"enabled", 0, path) != 0;
+    if (g_testReg) gamereg::SetTestFile(g_testIni);
+}
+
 // Our own settings key: only where the game is.
 const wchar_t kOwnKey[] = L"Software\\Hardwar Reset";
 std::wstring StoredGameDir() {
+    TestSetup();
+    if (g_testReg) {
+        wchar_t chosen[MAX_PATH * 2];
+        GetPrivateProfileStringW(L"testreg.own", L"GameDir", L"<unset>", chosen, MAX_PATH * 2, g_testIni.c_str());
+        if (wcscmp(chosen, L"<unset>") != 0) return NoTrailingSlash(chosen);
+    }
     wchar_t buf[MAX_PATH * 2];
     DWORD size = sizeof(buf);
     if (RegGetValueW(HKEY_CURRENT_USER, kOwnKey, L"GameDir", RRF_RT_REG_SZ, nullptr, buf, &size) != ERROR_SUCCESS) return L"";
     return NoTrailingSlash(buf);
 }
 void StoreGameDir(const std::wstring& dir) {
+    TestSetup();
+    if (g_testReg) {
+        WritePrivateProfileStringW(L"testreg.own", L"GameDir", dir.c_str(), g_testIni.c_str());
+        return;
+    }
     if (dir.empty()) RegDeleteKeyValueW(HKEY_CURRENT_USER, kOwnKey, L"GameDir");
     else RegSetKeyValueW(HKEY_CURRENT_USER, kOwnKey, L"GameDir", REG_SZ, dir.c_str(), (DWORD)((dir.size() + 1) * sizeof(wchar_t)));
 }
@@ -124,6 +153,7 @@ void ListDisplays() {
 }  // namespace
 
 void Locate() {
+    TestSetup();
     // 1. the folder the player chose, 2. beside this program (the normal case), 3. where the
     // game's own settings say, 4. the usual Steam folder
     struct Candidate {
@@ -151,9 +181,7 @@ void Locate() {
     g_m.exeKnown = g_m.exeFound && IsKnownExe(g_m.gameDir + L"\\HardwarW.exe");
     // settings live in the game folder; a test run names another file in the environment
     std::wstring iniPath = (g_m.exeFound ? g_m.gameDir : OwnDir()) + L"\\hardwar-reset.ini";
-    wchar_t testIni[MAX_PATH];
-    DWORD got = GetEnvironmentVariableW(L"HARDWAR_RESET_TEST_INI", testIni, MAX_PATH);
-    if (got > 0 && got < MAX_PATH) iniPath = testIni;
+    if (!g_testIni.empty()) iniPath = g_testIni;
     g_m.ini.SetPath(iniPath);
 
     g_m.runtimeInstalled = false;

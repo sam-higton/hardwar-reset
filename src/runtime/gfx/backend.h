@@ -14,6 +14,14 @@
 //     the frame back, so those writes are collected in a CPU buffer and laid over the frame
 //     (Overlay) without reading anything from the GPU.
 // Present shows the frame in the window, keeping its aspect ratio.
+//
+// The game draws every frame as 3D first and 2D after. With any of the optional picture
+// enhancements on (Settings), the backend uses that: the 3D view is drawn on its own, possibly
+// larger than the frame, finished (scaled down, shaded, glow, colour) into the frame when the
+// first 2D drawing arrives or the frame ends, and the 2D goes over the result untouched.
+// The one exception is a small 3D view inside a menu screen (the item a hangar's computer
+// shows), which the game draws after that screen's 2D: it is finished on its own rectangle only,
+// so the 2D already in the frame stays.
 #include <windows.h>
 #include <cstdint>
 #include <vector>
@@ -66,6 +74,21 @@ struct Settings {
     bool nativeScale = true;     // keep the frame at the size it is shown at (3D at the window's resolution)
     float overlaySharpness = 1.0f;   // scaled 2D drawing: 1 = crisp pixels with smoothed edges, 0 = plain bilinear
     float zBiasUnit = 0.000015f; // depth offset per unit of the game's ZBIAS state
+
+    // Optional picture enhancements. As shipped all are off and the frame is drawn exactly as without them.
+    float supersample = 1.0f;        // the 3D view is drawn this many times larger each way, then scaled down (1 to 2)
+    bool smoothTextures = false;     // textures enlarged on screen follow a smooth curve between their pixels (bicubic)
+    bool deband = false;             // takes the visible steps out of gradual colour changes
+    float sharpen = 0.0f;            // 0 off .. 1 strongest
+    float brightness = 1.0f;         // 1 = unchanged; higher lifts the darker parts (0.5 to 2)
+    float contrast = 1.0f;           // 1 = unchanged (0.5 to 1.5)
+    float saturation = 1.0f;         // 1 = unchanged, 0 = grey (0 to 2)
+    float bloom = 0.0f;              // glow around bright things: 0 off .. 1 strongest
+    float ambientOcclusion = 0.0f;   // shading where surfaces meet: 0 off .. 1 strongest
+    // How the game projects its view (see patches.cpp), for placing pixels in space from the depth buffer.
+    float fov = 1.0f;                // the factor its view scale is divided by
+    bool widescreenFix = true;       // its horizontal view scale is corrected for the frame's shape
+    int pictureView = 0;             // [debug] picture_view: 1 = the occlusion alone, 2 = the glow alone, in place of the 3D view
 };
 
 // Where the frame ends up inside the window's client area (after aspect-preserving scaling).
